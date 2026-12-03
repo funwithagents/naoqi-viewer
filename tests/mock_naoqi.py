@@ -196,9 +196,13 @@ class MockNaoqi:
         version: str = "2.1.4.13",
         body_names: Sequence[str] = JOINT_NAMES,
         people_perception: bool = True,
+        robot: Mapping[str, str] | None = None,
     ) -> None:
         self.target: Target = target
         self.version = version
+        # RobotConfig/ keys published on every target, as a NAO and naoqi-sim do; none by
+        # default, as a desktop naoqi-bin. Read again by `restart`.
+        self.robot: dict[str, str] = dict(robot or {})
         self.calls: list[tuple[str, str, tuple[Any, ...]]] = []
         self._body_names = list(body_names)
         self._lock = threading.Lock()
@@ -242,6 +246,8 @@ class MockNaoqi:
         session.registerService("ALVideoDevice", video)
         if self.people_perception:
             session.registerService("ALPeoplePerception", _PeoplePerception(self))
+        with self._lock:
+            self._memory.update(self.robot)
         if self.target == "naoqi-sim":
             with self._lock:
                 # naoqi-sim publishes its own version too: identification must not read it.
@@ -260,12 +266,14 @@ class MockNaoqi:
             self._session = None
 
     def restart(self) -> None:
-        """Serve again on the same port, as a restarted NAOqi would (with the current `target`,
-        and without the camera subscriptions, which a NAOqi loses when it restarts)."""
+        """Serve again on the same port, as a restarted NAOqi would (with the current `target`
+        and `robot`, and without the camera subscriptions, which a NAOqi loses when it restarts)."""
         self.disconnect()
         with self._lock:
             self._subscriptions.clear()
             self._people_subscriptions.clear()
+            for key in [k for k in self._memory if k.startswith("RobotConfig/")]:
+                del self._memory[key]  # the restarted NAOqi publishes its own robot
         self.start()
 
     def close(self) -> None:

@@ -8,7 +8,7 @@ import time
 import numpy as np
 from support import require_env, require_window, window_requested
 
-from naoqi_viewer import NaoqiViewer, NaoqiViewerConfig
+from naoqi_viewer import NaoqiViewer, NaoqiViewerConfig, meshes
 from naoqi_viewer.source import connect
 
 
@@ -65,6 +65,31 @@ def test_sim_mode_serves_real_camera_frames():
             after = viewer.camera_frame("bottom", 320, 240).image.astype(int)
             assert np.abs(after - before).mean() > 5  # the view turned with the head
     assert not viewer.running
+
+
+def test_status_names_the_robot_and_its_colour():
+    url = require_env("NAOQI_URL")
+    config = NaoqiViewerConfig.from_dict(
+        {
+            "mode": "sim",
+            "headless": not window_requested(),
+            "naoqi": {"url": url},
+            "world": {"variant": "placeholder"},
+        }
+    )
+    with NaoqiViewer(config) as viewer:
+        deadline = time.monotonic() + 10
+        while viewer.status().target is None:
+            assert time.monotonic() < deadline, "NAOqi never identified"
+            time.sleep(0.1)
+        status = viewer.status()
+        # Every NAO, and naoqi-sim, publishes its type and version.
+        assert status.robot is not None and status.robot.startswith("NAO V"), status
+        if status.target == "naoqi-sim":
+            # naoqi-sim publishes the robot's colour as a NAO does, in NAOqi's naming: one the
+            # viewer reads as a colour, not a fallback on the version.
+            assert status.robot_color is not None, status
+            assert meshes.shell_color(status.robot_color, None) != "light-grey", status
 
 
 def test_mirror_mode_opens_and_reports_status():

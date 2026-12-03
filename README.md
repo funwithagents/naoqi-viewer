@@ -14,7 +14,7 @@ naoqi-viewer is one of the three packages of the NAO toolkit (naoqi-bridge, naoq
 | Camera frames | Refused: a real robot has its own cameras | RGB renders from `CameraTop` / `CameraBottom` at the robot's current pose |
 | Headless | No | Yes: offscreen rendering, with no display or GPU needed |
 
-The window shows a status overlay (target, NAOqi version, update rate, data age, and the camera images' age when they are shown; toggle it with `F9`). It can also show a **ghost**: a translucent copy of the commanded pose drawn over the measured one, which shows limbs that are blocked or have stiffness off.
+The window shows a status overlay (target, NAOqi version, the robot and its colour as it reports them, such as `NAO V5 · RedP185C`, update rate, data age, and the camera images' age when they are shown; toggle it with `F9`). It can also show a **ghost**: a translucent copy of the commanded pose drawn over the measured one, which shows limbs that are blocked or have stiffness off.
 
 ## Install
 
@@ -93,7 +93,7 @@ with NaoqiViewer(config) as viewer:  # launch() on enter, close() on exit
 
 ## Aldebaran's meshes
 
-The repository and the package ship only placeholder visuals, which are our own work. Aldebaran's NAO meshes are under **CC BY-NC-ND 4.0 (non-commercial)** and are never committed or packaged. `naoqi-viewer fetch-meshes` downloads a pinned, encrypted archive from [funwithagents/naoqi-meshes](https://github.com/funwithagents/naoqi-meshes), shows the license, and unlocks the archive only after you type `yes`. The meshes go into your user data directory (`platformdirs.user_data_dir("naoqi-viewer")`). The model built from them exists only in memory, and the window shows an attribution to Aldebaran whenever the meshes are on screen.
+The repository and the package ship only placeholder visuals, which are our own work. Aldebaran's NAO meshes are under **CC BY-NC-ND 4.0 (non-commercial)** and are never committed or packaged. `naoqi-viewer fetch-meshes` downloads a pinned, encrypted archive from [funwithagents/naoqi-meshes](https://github.com/funwithagents/naoqi-meshes), shows the license, and unlocks the archive only after you type `yes`. The meshes go into your user data directory (`platformdirs.user_data_dir("naoqi-viewer")`). The model built from them exists only in memory, and the window shows an attribution to Aldebaran whenever the meshes are on screen. With the meshes, the robot's coloured parts take the colour the robot reports (`RobotConfig/Body/Color`), or else its version's usual colour: orange for a V4, blue for a V5, dark grey for a V6. The name is read by its colour word (`Orange021C`, `LightBlue`, `RedP185C`, `Blue`, `Grey`), so an unexpected name such as `DarkRed` still gives red. They are light grey while no robot is identified.
 
 ## NAOqi versions
 

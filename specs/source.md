@@ -30,6 +30,12 @@ class TargetInfo:
     url: str
     target: Literal["real", "naoqi-sim", "virtual"]
     naoqi_version: str | None
+    robot_type: str | None = None     # RobotConfig/Body/Type: "Nao"
+    robot_version: str | None = None  # RobotConfig/Body/Version: "4.0.0", "5.0.0", "6.0.0"
+    robot_color: str | None = None    # RobotConfig/Body/Color, else RobotConfig/Head/Color: "RedP185C"
+
+    @property
+    def robot(self) -> str | None: ... # "NAO V5"; None when neither type nor version is known
 
 class PoseSource(Protocol):
     info: TargetInfo | None                  # None until the first connection
@@ -58,6 +64,11 @@ class PoseSource(Protocol):
     - **`naoqi-sim`** if the `NaoqiSim` service exists, NAOqi version from the ALMemory key `NaoqiSim/NaoqiVersion` (not `NaoqiSim/Version`, which holds naoqi-sim's own version);
     - **`real`** if `ALSystem` exists, version from `ALSystem.systemVersion()`;
     - **`virtual`** otherwise: a plain desktop `naoqi-bin` has neither, and its version is unknown (`None`).
+  - reads which robot it is, on every target, as a NAO publishes it (below).
+- **The robot** (`robot_type`, `robot_version`, `robot_color`): one `ALMemory.getListData` of `RobotConfig/Body/Type`, `RobotConfig/Body/Version`, `RobotConfig/Body/Color` and `RobotConfig/Head/Color`, read with the target. NAOqi answers a missing key with `None` in its slot. A NAO's NAOqi publishes them from its robot model (read Dec 3, 2026 on a red NAO V5 under NAOqi 2.1.4.13: `Nao`, `5.0.0`, `RedP185C` for both colours), and naoqi-sim publishes them as a NAO does. A desktop `naoqi-bin` publishes none of them, so its fields stay `None`.
+  - Each value is kept as a stripped string; an empty string, or a key missing, is `None`. `robot_color` is the body's colour, else the head's (on a NAO both name the shell's colour, and the meshes paint one colour, [meshes.md](meshes.md)).
+  - A `getListData` that fails (a target with no ALMemory) leaves the three `None`: it never fails the connection, since the robot only labels the window and colours the meshes.
+  - `robot` labels it for people: the type in capitals for `Nao` (`NAO`, any other type as given), then the version as `V<major>`, with `.<minor>` when the minor isn't 0 (`5.0.0` → `V5`, `3.3.0` → `V3.3`; a version not of that shape is shown as given), joined by a space: `NAO V5`. A type alone gives `NAO`, a version alone `V5`.
 - **Polling thread**: each tick calls `ALMotion.getAngles("Body", True)` and `ALMotion.getTransform("Torso", 1, True)` (frame 1 = world). With `commanded=True` it also calls `getAngles("Body", False)`. Ticks are due on a fixed schedule at `rate_hz` (timing each tick from its actual start would lose the sleep overshoot, about 3 ms per 20 ms on macOS, and run at ~43 Hz); if a tick overruns, the next one starts immediately and the schedule restarts from there, rather than catching up.
 - **Robustness**: on a qi error, a disconnection or a failed `connect()`, the source keeps its last sample (the data age grows, which the viewer shows) and reconnects in the background with backoff (0.5 s doubling to a 5 s cap) until `close()`. After reconnecting it reads `getBodyNames` and the target again, because NAOqi may have restarted.
 - **Read-only**: the source never calls anything that changes robot state.

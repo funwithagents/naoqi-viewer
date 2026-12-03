@@ -1,0 +1,7 @@
+{
+  "naoqi": { "version": "2.1" },
+  "audio_output": { "mode": "silent" },
+  "audio_input": { "source": "fake" },
+  "perception": { "enabled": false },
+  "speech_recognition": { "enabled": false }
+}

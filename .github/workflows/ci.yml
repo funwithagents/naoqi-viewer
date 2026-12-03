@@ -31,7 +31,7 @@ env:
   MESA_WIN_URL: https://github.com/pal1000/mesa-dist-win/releases/download/26.2.3/mesa3d-26.2.3-release-msvc.7z
   MESA_WIN_SHA256: 3f3613adb43cfd0f2e665ce2400b130c275f0b3317cb3a05566320a3a67589ed
   # The naoqi-sim commit whose docker/ recipes build the live job's NAOqi; bumped on purpose.
-  NAOQI_SIM_REF: 8ca438d071e9332caf9a4c934b90358be6851f18
+  NAOQI_SIM_REF: b197367d9428de01fffbf4f110fdf7d344cdf6bd
 
 jobs:
   check:
@@ -157,16 +157,23 @@ jobs:
           cache-dependency-glob: |
             uv.lock
             naoqi-sim/uv.lock
-      # naoqi-sim's images (NAOqi 2.1 and tts), saved with `docker save` in this repository's
-      # Actions cache, keyed on the naoqi-sim pin they are built from. On a miss, naoqi-sim fetches
-      # Aldebaran's files only to build them, as it does on a user's machine; the files are
-      # never cached. The images contain Aldebaran's software: a cache only this repository's
-      # workflows read, never a registry (specs/ci.md).
+      # naoqi-sim's image data folder, outside its checkout: Aldebaran's files go there on a
+      # build, and `images.json`, the record of the verified images `naoqi-sim run` checks.
+      - name: naoqi-sim image data folder
+        run: echo "NAOQI_SIM_IMAGE_DATA=$RUNNER_TEMP/naoqi-sim-image-data" >> "$GITHUB_ENV"
+      # naoqi-sim's images (NAOqi 2.1 and the tts, perception and asr engines, which `run` wants
+      # built and verified whether or not it starts them), saved with `docker save` in this
+      # repository's Actions cache with their verification record, keyed on the naoqi-sim pin
+      # they are built from. On a miss, naoqi-sim fetches Aldebaran's files only to build them, as
+      # it does on a user's machine; the files are never cached. The images contain Aldebaran's
+      # software: a cache only this repository's workflows read, never a registry (specs/ci.md).
       - name: naoqi-sim images (restore)
         id: images
         uses: actions/cache/restore@v6
         with:
-          path: ${{ runner.temp }}/naoqi-sim-images.tar
+          path: |
+            ${{ runner.temp }}/naoqi-sim-images.tar
+            ${{ runner.temp }}/naoqi-sim-image-data/images.json
           key: naoqi-sim-images-2.1-${{ env.NAOQI_SIM_REF }}
       - name: Load the cached images
         if: steps.images.outputs.cache-hit == 'true'
@@ -174,18 +181,31 @@ jobs:
       - name: Build and verify the images (naoqi-sim fetch-and-build-images)
         if: steps.images.outputs.cache-hit != 'true'
         run: |
-          uv run --project naoqi-sim --locked naoqi-sim fetch-and-build-images 2.1
-          docker save -o "$RUNNER_TEMP/naoqi-sim-images.tar" naoqi-sim/naoqi:2.1.4.13 naoqi-sim/tts:dev
+          uv run --project naoqi-sim --locked naoqi-sim fetch-and-build-images --naoqi 2.1
+          docker save -o "$RUNNER_TEMP/naoqi-sim-images.tar" naoqi-sim/naoqi:2.1.4.13 naoqi-sim/tts:dev naoqi-sim/perception:dev naoqi-sim/asr:dev
       # Saved right after the build, not at the end of the job, so a failing live tier
       # doesn't build again on the next run.
       - name: naoqi-sim images (save)
         if: steps.images.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
-          path: ${{ runner.temp }}/naoqi-sim-images.tar
+          path: |
+            ${{ runner.temp }}/naoqi-sim-images.tar
+            ${{ runner.temp }}/naoqi-sim-image-data/images.json
           key: ${{ steps.images.outputs.cache-primary-key }}
-      - name: Start NAOqi 2.1
-        run: docker compose -f naoqi-sim/docker/compose.yaml --profile 2.1 up -d --wait --no-build
+      # `naoqi-sim run`, as naoqi-sim documents for CI, with this repository's config: NAOqi 2.1,
+      # silent, no engines but the voice. It stays in the foreground, so it runs in the
+      # background of the job and the step waits for its "ready at" line.
+      - name: Start NAOqi 2.1 (naoqi-sim run)
+        run: |
+          PYTHONUNBUFFERED=1 nohup uv run --project naoqi-sim --locked naoqi-sim run --config .github/naoqi-sim-ci.json > "$RUNNER_TEMP/naoqi-sim.log" 2>&1 &
+          pid=$!
+          for _ in $(seq 1 600); do
+            if grep -q "ready at" "$RUNNER_TEMP/naoqi-sim.log"; then cat "$RUNNER_TEMP/naoqi-sim.log"; exit 0; fi
+            if ! kill -0 "$pid" 2>/dev/null; then cat "$RUNNER_TEMP/naoqi-sim.log"; echo "naoqi-sim run exited"; exit 1; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/naoqi-sim.log"; echo "naoqi-sim not ready in 10 minutes"; exit 1
       - name: Sync (against the lock)
         run: uv sync --locked
       - name: Live tier
@@ -203,4 +223,8 @@ jobs:
           fi
       - name: NAOqi logs
         if: failure()
-        run: docker compose -f naoqi-sim/docker/compose.yaml --profile 2.1 logs --tail 300
+        run: |
+          cat "$RUNNER_TEMP/naoqi-sim.log" || true
+          for container in naoqi-sim-naoqi21 naoqi-sim-tts; do
+            echo "--- $container"; docker logs --tail 300 "$container" || true
+          done

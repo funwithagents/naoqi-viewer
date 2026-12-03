@@ -19,6 +19,7 @@ from naoqi_viewer.cameras import (
     placeholder,
     resample_nearest,
 )
+from naoqi_viewer.meshes import ShellPainter, shell_color
 from naoqi_viewer.model import PoseWriter
 from naoqi_viewer.people import (
     PERSON_RADIUS,
@@ -69,9 +70,14 @@ class ViewerState:
         cameras: ImageSource | None = None,
         cameras_mirror: bool = True,
         people: PeopleReader | None = None,
+        shell: ShellPainter | None = None,
     ) -> None:
         self.model = model
         self._people = people
+        self._shell = shell
+        self._repainted: tuple[
+            int, ...
+        ] = ()  # textures painted since the window last took them
         self.data = mujoco.MjData(model)
         self.show_status = True
         self.show_cameras = True
@@ -93,7 +99,17 @@ class ViewerState:
         self._perturb = mujoco.MjvPerturb()
 
     def update(self) -> Sample | None:
-        """Pose the model from the source's latest sample if it is new; return that sample."""
+        """Pose the model from the source's latest sample if it is new; return that sample.
+        With a shell painter, also paint the robot's colour when it changed."""
+        if self._shell is not None:
+            info = self._source.info
+            color = (
+                "light-grey"
+                if info is None
+                else shell_color(info.robot_color, info.robot_version)
+            )
+            if self._shell.paint(color):
+                self._repainted = self._shell.texture_ids
         sample = self._source.latest()
         if sample is None or sample.seq == self._seq:
             return None
@@ -104,6 +120,11 @@ class ViewerState:
             self._writer.apply(self._ghost, sample.commanded)
             self._has_ghost_pose = True
         return sample
+
+    def take_repainted(self) -> tuple[int, ...]:
+        """The textures painted since the last call, which the window must upload again."""
+        repainted, self._repainted = self._repainted, ()
+        return repainted
 
     def draw_ghost(self, scene: mujoco.MjvScene) -> None:
         """Replace `scene`'s geoms with the commanded pose, translucent (nothing without one)."""
@@ -242,10 +263,14 @@ class ViewerState:
         if info is None:
             labels, values = ["connecting", "data age"], ["", age]
         else:
-            labels = [info.target, "NAOqi", "rate", "data age"]
+            robot = " · ".join(
+                part for part in (info.robot, info.robot_color) if part is not None
+            )
+            labels = [info.target, "NAOqi", "robot", "rate", "data age"]
             values = [
                 info.url,
                 info.naoqi_version or "unknown",
+                robot or "unknown",
                 f"{self._source.rate():.0f} Hz",
                 age,
             ]
@@ -290,6 +315,7 @@ def run(
     cameras: ImageSource | None = None,
     cameras_mirror: bool = True,
     people: PeopleReader | None = None,
+    shell: ShellPainter | None = None,
     on_frame: FrameHook | None = None,
     stop: threading.Event | None = None,
 ) -> None:
@@ -310,6 +336,7 @@ def run(
         cameras=cameras,
         cameras_mirror=cameras_mirror,
         people=people,
+        shell=shell,
     )
     with mujoco.viewer.launch_passive(
         model,
@@ -331,6 +358,9 @@ def run(
                 state.draw_ghost(handle.user_scn)
                 state.draw_people(handle.user_scn, time.monotonic())
             handle.set_texts(state.texts(time.monotonic()))
+            # Outside the lock: an upload waits for the render thread, which needs it.
+            for texture in state.take_repainted():
+                handle.update_texture(texture)
             if cameras is not None:
                 _draw_pictures(handle, state)
             if on_frame is not None:
@@ -361,6 +391,7 @@ def run_headless(
     model: mujoco.MjModel,
     source: PoseSource,
     *,
+    shell: ShellPainter | None = None,
     on_frame: FrameHook | None = None,
     stop: threading.Event | None = None,
 ) -> None:
@@ -370,7 +401,8 @@ def run_headless(
     renders its camera frames.
     """
     stop = stop or threading.Event()
-    state = ViewerState(model, source)
+    # The offscreen renderers notice the painter's version themselves (viewer_process.py).
+    state = ViewerState(model, source, shell=shell)
     ticks = _Ticks(stop)
     while not stop.is_set():
         state.update()

@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 from mesh_archive import (
     LICENSE_TEXT,
+    SKIN,
     FakeRelease,
     install_fake_release,
     write_release_tree,
@@ -316,6 +317,82 @@ def test_apply_visuals_swaps_the_placeholders_for_meshes(release: FakeRelease):
     np.testing.assert_allclose(
         _posed_bodies(model), _posed_bodies(placeholder.compile()), atol=1e-12
     )
+    # Every textured part shares one texture per PNG, not a copy each.
+    assert model.ntex == 1
+    assert model.texture(0).name == "aldebaran_texture_skin"
+
+
+def _atlas(model: mujoco.MjModel) -> np.ndarray:
+    return (
+        model.tex_data[: model.tex_height[0] * model.tex_width[0] * 3]
+        .reshape(model.tex_height[0], model.tex_width[0], 3)
+        .copy()
+    )
+
+
+def _aldebaran_model(path: Path) -> mujoco.MjModel:
+    spec = mujoco.MjSpec.from_file(str(NAO_XML))
+    meshes.apply_visuals(spec, path)
+    return spec.compile()
+
+
+def test_the_shell_painter_paints_the_coloured_part_and_the_eyes_grey(
+    release: FakeRelease,
+):
+    path, _ = fetch(Terminal("yes\n"))
+    model = _aldebaran_model(path)
+    painter = meshes.ShellPainter.find(model)
+    assert painter is not None
+
+    assert painter.paint("red")
+    atlas = _atlas(model)
+    assert (atlas[:2, 2:] == meshes.SHELL_RGB["red"]).all()  # the coloured part
+    assert (atlas[2:, 2:] == meshes.EYE_RGB).all()  # the eyes: grey, whatever the shell
+    assert (atlas[:, :2] == SKIN).all()
+
+    version = painter.version
+    assert not painter.paint("red")  # the same colour again: nothing to upload
+    assert painter.version == version
+    # The swatch is remembered once found, though painting took its blue away.
+    assert painter.paint("grey") and painter.version == version + 1
+    assert (_atlas(model)[:2, 2:] == meshes.SHELL_RGB["grey"]).all()
+
+
+def test_no_shell_painter_without_the_meshes():
+    model = mujoco.MjSpec.from_file(str(NAO_XML)).compile()
+    assert meshes.ShellPainter.find(model) is None
+
+
+@pytest.mark.parametrize(
+    ("color", "version", "shell"),
+    [
+        # The names naoqi-sim publishes: a V4, a V5, a V6.
+        ("Orange021C", "4.0.0", "orange"),
+        ("LightBlue", "4.0.0", "light-blue"),
+        ("RedP185C", "5.0.0", "red"),  # also what a real red V5 reports
+        ("Blue", "5.0.0", "blue"),
+        ("Grey", "6.0.0", "grey"),
+        # Other names: the first colour word, wherever it is, case and spaces ignored.
+        (" light blue ", None, "light-blue"),
+        ("Blue2995C", "4.0.0", "blue"),
+        ("BlueP326C", "4.0.0", "blue"),
+        ("Red186C", None, "red"),
+        ("GreyCoolGray8C", None, "grey"),
+        ("GrayP431C", None, "grey"),
+        (" greyish", None, "grey"),
+        ("DarkRed", "5.0.0", "red"),
+        ("NaoBlueGrey", None, "blue"),
+        (None, "4.0.0", "orange"),
+        (None, "5.0.0", "blue"),
+        (None, "6.0.0", "grey"),
+        ("PurpleP999C", "6.0.0", "grey"),  # a colour of no known family: the version's
+        (None, "3.3.0", "light-grey"),
+        ("", None, "light-grey"),
+        (None, None, "light-grey"),
+    ],
+)
+def test_shell_color(color: str | None, version: str | None, shell: str):
+    assert meshes.shell_color(color, version) == shell
 
 
 def _placeholder_count() -> int:
@@ -425,3 +502,65 @@ def test_the_ci_driver_fails_when_no_prompt_comes():
     )
     assert result.returncode == 1
     assert "the license prompt never came" in result.stderr
+
+
+# --- touch zones on the meshes -------------------------------------------------------
+
+
+def _zone_world() -> mujoco.MjModel:
+    """A body showing a 10 cm mesh cube (its top at z 0.05, its front at x 0.05) with three
+    zones: one above the top and tilted, a box in front of the front, one off the body."""
+    spec = mujoco.MjSpec()
+    corners = [
+        (x, y, z) for x in (-0.05, 0.05) for y in (-0.05, 0.05) for z in (-0.05, 0.05)
+    ]
+    spec.add_mesh(name="cube", uservert=[c for corner in corners for c in corner])
+    body = spec.worldbody.add_body(
+        name="hand", pos=[0.3, 0.2, 0.5], quat=[0.92388, 0, 0, 0.38268]
+    )
+    body.add_geom(type=mujoco.mjtGeom.mjGEOM_MESH, meshname="cube", group=1)
+    tilted = np.array([0.3, 0.0, 1.0]) / np.linalg.norm([0.3, 0.0, 1.0])
+    zones = [
+        ("touch_Top", mujoco.mjtGeom.mjGEOM_ELLIPSOID, [0.0, 0.01, 0.065], tilted),
+        ("touch_Front", mujoco.mjtGeom.mjGEOM_BOX, [0.03, 0.0, 0.0], None),
+        (
+            "touch_Away",
+            mujoco.mjtGeom.mjGEOM_ELLIPSOID,
+            [0.0, 0.2, 0.2],
+            np.array([0, 0, 1.0]),
+        ),
+    ]
+    for name, kind, pos, zaxis in zones:
+        geom = body.add_geom(
+            name=name, type=kind, pos=pos, size=[0.01, 0.01, 0.003], group=4
+        )
+        if zaxis is not None:
+            quat = np.zeros(4)
+            mujoco.mju_quatZ2Vec(quat, zaxis)
+            geom.quat = quat
+    return spec.compile()
+
+
+def test_touch_zones_move_onto_the_surface_under_them():
+    model = _zone_world()
+    away = model.geom("touch_Away")
+    away_before = (away.pos.copy(), away.quat.copy())
+    meshes.fit_touch_zones(model)
+
+    top = model.geom("touch_Top")
+    np.testing.assert_allclose(
+        top.pos, [-0.0045, 0.01, 0.05], atol=1e-4
+    )  # along its own normal
+    rotation = np.zeros(9)
+    mujoco.mju_quat2Mat(rotation, top.quat)
+    np.testing.assert_allclose(
+        rotation.reshape(3, 3)[:, 2], [0, 0, 1], atol=1e-6
+    )  # flat on it
+    front = model.geom("touch_Front")
+    np.testing.assert_allclose(front.pos, [0.05, 0.0, 0.0], atol=1e-6)
+    np.testing.assert_allclose(
+        front.quat, [1, 0, 0, 0], atol=1e-9
+    )  # a box keeps its turn
+    # No surface of its body under it: unchanged.
+    np.testing.assert_array_equal(away.pos, away_before[0])
+    np.testing.assert_array_equal(away.quat, away_before[1])

@@ -24,6 +24,7 @@ from naoqi_viewer import (
     viewer_process,
 )
 from naoqi_viewer.cameras import CameraSource
+from naoqi_viewer.meshes import ShellPainter
 from naoqi_viewer.model import NaoPose, PoseWriter, load_world
 from naoqi_viewer.source import Sample, TargetInfo
 from naoqi_viewer.viewer_process import OffscreenRenderer, RequestServer, main
@@ -165,7 +166,7 @@ def test_hello_and_status(sim: Harness):
         header["pose_seq"],
     ) == (None, None, None, 0)
 
-    sim.source.info = TargetInfo(URL, "naoqi-sim", "0.3.0")
+    sim.source.info = TargetInfo(URL, "naoqi-sim", "0.3.0", "Nao", "6.0.0")
     sim.source.sample = Sample(
         9,
         NaoPose({}, (0.0, 0.0, 0.3), (1.0, 0.0, 0.0, 0.0)),
@@ -179,6 +180,7 @@ def test_hello_and_status(sim: Harness):
         header["naoqi_version"],
         header["url"],
     ) == ("sim", "naoqi-sim", "0.3.0", URL)
+    assert (header["robot"], header["robot_color"]) == ("NAO V6", None)
     assert (header["variant"], header["rate"], header["pose_seq"]) == (
         "placeholder",
         48.0,
@@ -287,6 +289,33 @@ def test_offscreen_renderer_sees_the_table_from_both_cameras(world: mujoco.MjMod
     near_wood = np.linalg.norm(bottom.astype(float) - wood, axis=2) < 60
     assert near_wood.mean() > 0.2
     assert top.std() > 10  # not blank
+
+
+def test_offscreen_frames_show_the_shell_once_painted(world: mujoco.MjModel):
+    # A painter over the whole floor texture stands in for the atlas: what is tested is that
+    # the renderers upload it again after a paint, as the window does.
+    checker = mujoco.mj_name2id(world, mujoco.mjtObj.mjOBJ_TEXTURE, "checker")
+    whole = np.ones((world.tex_height[checker], world.tex_width[checker]), dtype=bool)
+    painter = ShellPainter(world, {checker: (whole, ~whole)})
+    data = mujoco.MjData(world)
+    PoseWriter(world).apply(data, NaoPose({}, (0.0, 0.0, 0.3332), (1.0, 0.0, 0.0, 0.0)))
+    renderer = OffscreenRenderer(painter)
+    try:
+        try:
+            before = renderer(world, data, "CameraBottom", 160, 120)
+        except Exception as exc:  # noqa: BLE001
+            no_offscreen_gl(f"no OpenGL for offscreen rendering here: {exc}")
+        painter.paint("red")
+        after = renderer(world, data, "CameraBottom", 160, 120)
+    finally:
+        renderer.close()
+
+    def reddish(image: np.ndarray) -> float:
+        pixels = image.astype(int)
+        return float(((pixels[..., 0] > 120) & (pixels[..., 1] < 60)).mean())
+
+    # The table's objects are red already; the painted floor adds a good deal more.
+    assert reddish(after) > reddish(before) + 0.05
 
 
 def test_an_invalid_config_is_a_startup_error(capsys: pytest.CaptureFixture[str]):

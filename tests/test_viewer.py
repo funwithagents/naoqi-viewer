@@ -10,6 +10,7 @@ import pytest
 
 from naoqi_viewer import NaoqiViewerConfig, client
 from naoqi_viewer.cameras import CameraImage
+from naoqi_viewer.meshes import ShellPainter
 from naoqi_viewer.model import NaoPose, load_world
 from naoqi_viewer.people import (
     PEOPLE_STALE_AFTER,
@@ -150,9 +151,14 @@ def test_status_overlay_lines(world: mujoco.MjModel):
     source.samples_per_second = 49.6
     source.push({}, age=0.04)
     left, right = status_lines(state)
-    assert left.splitlines() == ["naoqi-sim", "NAOqi", "rate", "data age"]
-    url, version, rate, age = right.splitlines()
-    assert (url, version, rate) == ("tcp://127.0.0.1:9559", "0.3.0", "50 Hz")
+    assert left.splitlines() == ["naoqi-sim", "NAOqi", "robot", "rate", "data age"]
+    url, version, robot, rate, age = right.splitlines()
+    assert (url, version, robot, rate) == (
+        "tcp://127.0.0.1:9559",
+        "0.3.0",
+        "unknown",
+        "50 Hz",
+    )
     assert age.endswith(" ms") and 40 <= int(age.removesuffix(" ms")) < 500
 
 
@@ -164,7 +170,69 @@ def test_status_reads_stale_after_half_a_second_and_unknown_version(
     source.push({}, age=0.6)
     _, right = status_lines(state)
     assert right.splitlines()[1] == "unknown"
-    assert right.splitlines()[3] == "STALE"
+    assert right.splitlines()[4] == "STALE"
+
+
+@pytest.mark.parametrize(
+    ("robot_type", "robot_version", "robot_color", "line"),
+    [
+        ("Nao", "5.0.0", "RedP185C", "NAO V5 · RedP185C"),
+        ("Nao", "6.0.0", None, "NAO V6"),
+        (None, None, "Orange021C", "Orange021C"),
+        (None, None, None, "unknown"),
+    ],
+)
+def test_status_names_the_robot(
+    world: mujoco.MjModel,
+    robot_type: str | None,
+    robot_version: str | None,
+    robot_color: str | None,
+    line: str,
+):
+    info = TargetInfo(
+        "tcp://nao.local:9559",
+        "real",
+        "2.1.4.13",
+        robot_type=robot_type,
+        robot_version=robot_version,
+        robot_color=robot_color,
+    )
+    state = ViewerState(world, FakeSource(info=info))
+    left, right = status_lines(state)
+    assert left.splitlines()[2] == "robot"
+    assert right.splitlines()[2] == line
+
+
+def test_the_shell_colour_follows_the_robot(world: mujoco.MjModel):
+    # A painter over the floor's checker texture stands in for the atlas (test_meshes.py
+    # tests the painter on one); this tests when ViewerState paints.
+    checker = mujoco.mj_name2id(world, mujoco.mjtObj.mjOBJ_TEXTURE, "checker")
+    part = np.zeros((world.tex_height[checker], world.tex_width[checker]), dtype=bool)
+    part[0, 0] = True
+    painter = ShellPainter(world, {checker: (part, ~part)})
+    source = FakeSource()
+    state = ViewerState(world, source, shell=painter)
+
+    state.update()
+    assert painter.color == "light-grey"  # no robot yet
+    assert state.take_repainted() == (checker,)
+    state.update()
+    assert state.take_repainted() == ()  # unchanged: nothing to upload
+
+    source.info = TargetInfo(
+        "tcp://nao.local:9559", "real", "2.1.4.13", "Nao", "5.0.0", "RedP185C"
+    )
+    state.update()
+    assert painter.color == "red"
+    assert state.take_repainted() == (checker,)
+
+    # A reconnection to another robot, which names no colour: its version's.
+    source.info = TargetInfo(
+        "tcp://nao.local:9559", "naoqi-sim", "2.8.7.4", "Nao", "6.0.0"
+    )
+    state.update()
+    assert painter.color == "grey"
+    assert state.take_repainted() == (checker,)
 
 
 def test_f9_toggles_the_status_overlay_and_letters_do_not(world: mujoco.MjModel):

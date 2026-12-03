@@ -16,9 +16,10 @@ import zipfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
-from typing import Any, TextIO
+from typing import Any, Literal, TextIO
 
 import mujoco
+import numpy as np
 import platformdirs
 
 # The pinned naoqi-meshes release (tag r<N>) of the V40 meshes, the ones the V5 URDF uses.
@@ -279,6 +280,9 @@ def fetch(
 def apply_visuals(spec: mujoco.MjSpec, directory: Path) -> None:
     """Swap the placeholder visuals of a nao.xml spec for the installed Aldebaran meshes."""
     manifest = load_manifest(directory)
+    textures: set[str] = (
+        set()
+    )  # one texture per PNG: every textured part of r1 shares the atlas
     for geom in [g for g in spec.geoms if g.classname.name == "nao_visual"]:
         spec.delete(geom)
     visual_class = spec.find_default("nao_visual")
@@ -294,12 +298,15 @@ def apply_visuals(spec: mujoco.MjSpec, directory: Path) -> None:
             mesh.inertia = mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL
             material = spec.add_material(name=name)
             if part.get("texture"):
-                spec.add_texture(
-                    name=name,
-                    file=str(directory / part["texture"]),
-                    type=mujoco.mjtTexture.mjTEXTURE_2D,
-                )
-                material.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = name
+                texture = TEXTURE_PREFIX + PurePosixPath(part["texture"]).stem
+                if texture not in textures:
+                    spec.add_texture(
+                        name=texture,
+                        file=str(directory / part["texture"]),
+                        type=mujoco.mjtTexture.mjTEXTURE_2D,
+                    )
+                    textures.add(texture)
+                material.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = texture
             else:
                 material.rgba = list(part["rgba"])
             body.add_geom(
@@ -311,3 +318,213 @@ def apply_visuals(spec: mujoco.MjSpec, directory: Path) -> None:
                 pos=list(visual.pos),
                 quat=list(visual.quat),
             )
+
+
+# --- Touch zones on the meshes -------------------------------------------------------------
+
+_ZONE_REACH = 0.05  # m: how far outside a zone the rays that look for the surface start
+_ZONE_MAX_TILT = np.radians(
+    45
+)  # a fitted surface tilted more than this from the zone is ignored
+
+
+def fit_touch_zones(model: mujoco.MjModel) -> None:
+    """Move each touch zone of a compiled model (`touch_*`, group 4) onto the surface of its
+    body's visuals (group 1) under it, in memory: along its own normal, tilted to the surface's
+    (a box keeps its orientation). A zone whose body shows no surface there stays as it is."""
+    data = mujoco.MjData(model)
+    mujoco.mj_kinematics(model, data)
+    groups = np.array([0, 1, 0, 0, 0, 0], dtype=np.uint8)
+    hit = np.zeros(1, dtype=np.int32)
+
+    def surface(
+        zone: int, start: np.ndarray, direction: np.ndarray
+    ) -> np.ndarray | None:
+        distance = mujoco.mj_ray(model, data, start, direction, groups, 1, -1, hit)
+        if distance < 0 or model.geom_bodyid[hit[0]] != model.geom_bodyid[zone]:
+            return None
+        return start + distance * direction
+
+    for zone in range(model.ngeom):
+        name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_GEOM, zone) or ""
+        if model.geom_group[zone] != 4 or not name.startswith("touch_"):
+            continue
+        rotation = data.geom_xmat[zone].reshape(3, 3).copy()
+        size = model.geom_size[zone]
+        box = model.geom_type[zone] == mujoco.mjtGeom.mjGEOM_BOX
+        # The zone's normal and the two axes across it, with its half extents along them.
+        if box:
+            normal, across = (
+                rotation[:, 0],
+                ((rotation[:, 1], size[1]), (rotation[:, 2], size[2])),
+            )
+        else:
+            normal, across = (
+                rotation[:, 2],
+                ((rotation[:, 0], size[0]), (rotation[:, 1], size[1])),
+            )
+        centre = data.geom_xpos[zone].copy()
+        on_surface = surface(zone, centre + _ZONE_REACH * normal, -normal)
+        if on_surface is None:
+            continue
+        new_rotation = rotation
+        if not box:
+            (t1, a1), (t2, a2) = across
+            grid = np.linspace(-0.7, 0.7, 5)
+            points = [
+                surface(
+                    zone,
+                    centre + u * a1 * t1 + v * a2 * t2 + _ZONE_REACH * normal,
+                    -normal,
+                )
+                for u in grid
+                for v in grid
+            ]
+            found = np.array([p for p in points if p is not None])
+            if len(found) >= 5:
+                _, _, axes = np.linalg.svd(found - found.mean(axis=0))
+                fitted = axes[2] * np.sign(axes[2] @ normal)
+                if np.arccos(np.clip(fitted @ normal, -1.0, 1.0)) <= _ZONE_MAX_TILT:
+                    new_rotation = _turn(normal, fitted) @ rotation
+        body = model.geom_bodyid[zone]
+        body_rotation = data.xmat[body].reshape(3, 3)
+        model.geom_pos[zone] = body_rotation.T @ (on_surface - data.xpos[body])
+        mujoco.mju_mat2Quat(
+            model.geom_quat[zone], (body_rotation.T @ new_rotation).flatten()
+        )
+
+
+def _turn(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """The smallest rotation taking unit vector `a` to unit vector `b`."""
+    quat = np.zeros(4)
+    axis = np.cross(a, b)
+    sine, cosine = np.linalg.norm(axis), float(a @ b)
+    if sine < 1e-9:
+        return np.eye(3)
+    mujoco.mju_axisAngle2Quat(quat, axis / sine, np.arctan2(sine, cosine))
+    matrix = np.zeros(9)
+    mujoco.mju_quat2Mat(matrix, quat)
+    return matrix.reshape(3, 3)
+
+
+# --- Shell colour ------------------------------------------------------------------------
+
+TEXTURE_PREFIX = "aldebaran_texture_"
+
+ShellColor = Literal["red", "orange", "blue", "light-blue", "grey", "light-grey"]
+
+# Matched to the real shells: Pantone 021 C (an orange V4's Orange021C); a light blue V4's teal,
+# from Pantone 326 C but deeper and a little bluer than its sRGB value, which reads green and pale
+# on screen; and by eye to photographs a V5's metallic red and blue (deeper than the
+# Pantone 185 C its RedP185C names, printed flat) and a V6's metallic dark grey (a shade lighter
+# than the atlas's structure grey, so the parts stay readable). Light grey is a neutral colour no
+# NAO was sold in.
+SHELL_RGB: dict[ShellColor, tuple[int, int, int]] = {
+    "red": (165, 22, 42),
+    "orange": (254, 80, 0),
+    "blue": (38, 64, 128),
+    "light-blue": (0, 145, 170),
+    "grey": (94, 98, 104),
+    "light-grey": (185, 188, 192),
+}
+
+# A colour name is read by the first of these words found in it, letters only, case ignored:
+# Orange021C, LightBlue, RedP185C, Blue, Grey (the names naoqi-sim publishes), and any other.
+_COLOR_WORDS: tuple[tuple[str, ShellColor], ...] = (
+    ("lightblue", "light-blue"),
+    ("red", "red"),
+    ("orange", "orange"),
+    ("blue", "blue"),
+    ("grey", "grey"),
+    ("gray", "grey"),
+)
+_VERSION_COLORS: dict[str, ShellColor] = {"4": "orange", "5": "blue", "6": "grey"}
+
+# r1's atlas: the "Colored part" swatch is this blue, in the upper half; the eyes' swatch is the
+# same blue, in the lower half.
+_SWATCH_RGB = (8, 38, 224)
+# The eyes, whatever the shell: a neutral grey, so no robot's eyes look lit in a colour of r1's.
+EYE_RGB = (150, 152, 156)
+
+
+def shell_color(color: str | None, version: str | None) -> ShellColor:
+    """The colour of the robot's shell: the one it names (by the first colour word in the name),
+    else its version's usual one (V4 orange, V5 blue, V6 grey), else light grey."""
+    if color is not None:
+        name = "".join(c for c in color.lower() if c.isalpha())
+        found = [
+            (name.find(word), i)
+            for i, (word, _) in enumerate(_COLOR_WORDS)
+            if word in name
+        ]
+        if found:
+            return _COLOR_WORDS[min(found)[1]][1]
+    if version is not None:
+        major = version.strip().split(".")[0]
+        if major in _VERSION_COLORS:
+            return _VERSION_COLORS[major]
+    return "light-grey"
+
+
+class ShellPainter:
+    """Paints the Aldebaran atlas's coloured-part swatch of a compiled model, in memory, and its
+    eyes' swatch grey.
+
+    `find` locates the swatches before anything is painted, since painted pixels lose their
+    colour.
+    After a `paint` that changed something, the textures in `texture_ids` must be uploaded again
+    to every OpenGL context that holds them; `version` counts those changes.
+    """
+
+    def __init__(
+        self, model: mujoco.MjModel, swatches: dict[int, tuple[np.ndarray, np.ndarray]]
+    ) -> None:
+        self._model = model
+        # texture id -> masks of the coloured part's and the eyes' pixels
+        self._swatches = swatches
+        self.texture_ids: tuple[int, ...] = tuple(swatches)
+        self.color: ShellColor | None = None
+        self.version = 0
+
+    @classmethod
+    def find(cls, model: mujoco.MjModel) -> "ShellPainter | None":
+        """The painter of `model`'s Aldebaran atlas, or None when it has no swatch to paint
+        (placeholder visuals, or an atlas laid out otherwise)."""
+        swatches: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+        for texture in range(model.ntex):
+            if not model.texture(texture).name.startswith(TEXTURE_PREFIX):
+                continue
+            if model.tex_nchannel[texture] < 3:
+                continue
+            pixels = _texture_pixels(model, texture)
+            blue = np.all(pixels[:, :, :3] == _SWATCH_RGB, axis=2)
+            upper = np.zeros_like(blue)
+            upper[: blue.shape[0] // 2] = True
+            if (blue & upper).any():
+                swatches[texture] = (blue & upper, blue & ~upper)
+        return cls(model, swatches) if swatches else None
+
+    def paint(self, color: ShellColor) -> bool:
+        """Paint the coloured part `color`, and the eyes grey; False (and nothing done) when the
+        part already is `color`."""
+        if color == self.color:
+            return False
+        for texture, (part, eyes) in self._swatches.items():
+            pixels = _texture_pixels(self._model, texture)
+            pixels[part, :3] = SHELL_RGB[color]
+            pixels[eyes, :3] = EYE_RGB
+        self.color = color
+        self.version += 1
+        return True
+
+
+def _texture_pixels(model: mujoco.MjModel, texture: int) -> np.ndarray:
+    """A writable (height, width, channels) view of a texture in `model.tex_data`, row 0 at the
+    top of the image as its PNG is drawn."""
+    height = int(model.tex_height[texture])
+    width = int(model.tex_width[texture])
+    channels = int(model.tex_nchannel[texture])
+    start = int(model.tex_adr[texture])
+    return model.tex_data[start : start + height * width * channels].reshape(
+        height, width, channels
+    )

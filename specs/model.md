@@ -47,14 +47,25 @@ The NAO as a MuJoCo model, and the one place that turns a NAOqi pose into MuJoCo
 The default look of the robot: styled MuJoCo primitives that read as a NAO, authored by us under Apache-2.0. They are written directly in `nao.xml`, with no mesh files.
 
 - **Shapes**, sized from the URDF link lengths and NAO's general proportions:
-  - head: an ellipsoid shell, two dark eye discs, ear discs on the sides;
-  - torso: a rounded body (ellipsoid or capsule);
-  - arms: sphere shoulders, capsule upper arms and forearms, a small hand block with finger capsules on the finger bodies, so `LHand`/`RHand` visibly open and close;
-  - legs: capsule thighs and shins, with flattened ellipsoid shin covers;
-  - feet: flattened rounded boxes.
-- **Colors**: named materials `nao_white` (main shell), `nao_grey` (joints and limbs), `nao_accent` (ear discs, one accent color), `nao_eye` (dark eyes).
+  - head: an ellipsoid shell, a little wider than deep; two eyes, each a dark ring around a grey LED face; grey ear speakers with a dark centre on the sides;
+  - torso: a chest that narrows to the waist (a wide ellipsoid over a narrower belly), a battery bulge at the back, a grey waist band and white hips;
+  - arms: sphere shoulders, capsule upper arms and forearms, a white hand cover over a grey palm, with finger capsules on the finger bodies, so `LHand`/`RHand` visibly open and close;
+  - legs: grey hip, knee and ankle joints, with white ellipsoid shells over the thighs and the shins;
+  - feet: a rounded white shoe (an ellipsoid over the instep, a flattened one for the foot) on a thin grey sole whose underside is the sole frame;
+  - the touch sensors: head segments, hand pads, foot bumpers and the chest button (Touch zones, below).
+- **Colors**: named materials `nao_white` (main shell), `nao_grey` (joints, palms, soles, ears, the touch parts), `nao_dark` (eye rings, speakers), `nao_eye` (the eyes' grey LED faces, the grey of the meshes' eyes, [meshes.md](meshes.md)). No shell colour: the placeholder is the same for every robot.
 - **Class**: every placeholder visual geom is in the default class `nao_visual`. That is how [meshes.md](meshes.md) finds and removes them when Aldebaran's meshes are loaded instead.
 - **Never derived from Aldebaran's meshes**: no tracing, decimating or fitting shapes to the mesh files. The meshes are CC BY-NC-ND (no derivatives), and the placeholders must stay our own Apache-2.0 work.
+
+### Touch zones
+
+A NAO senses touch in 14 places, each an ALMemory key under `Device/SubDeviceList/`: the three tactile segments on top of its head (`Head/Touch/Front`, `Middle`, `Rear`), three on the back of each hand (`LHand/Touch/Back`, `Left`, `Right`, the same for `RHand`), two bumpers at the front of each foot (`LFoot/Bumper/Left`, `Right`, the same for `RFoot`) and the chest button (`ChestBoard/Button`), each key ending in `/Sensor/Value`. The model marks where they are, so a later touch input ([viewer.md](viewer.md), Open questions) can turn a click on the robot into the key it presses.
+
+- **Zones**: one geom per sensor, named after its key with `touch_` and underscores (`touch_Head_Front`, `touch_LHand_Back`, `touch_LFoot_Bumper_Left`, `touch_ChestBoard_Button`; their drawn parts on the placeholder are `pad_` instead of `touch_`), on the body that carries it (`Head`, the hands' `l_wrist`/`r_wrist`, the feet's `l_ankle`/`r_ankle`, `torso`). Each is a small primitive (a box, a flattened ellipsoid or a disc) placed from the URDF's frame for its sensor (`ChestButton_frame`, `LHandTouchLeft_frame`, …, whose x axis points out of the robot): its centre is where that axis, from the frame, meets the placeholder's surface, and it lies flat on that surface (a foot bumper only turns about the vertical). Never from the meshes. With Aldebaran's meshes loaded, each zone is moved in memory onto the mesh surface under it ([meshes.md](meshes.md), Loading), so it sits on whichever shell is drawn.
+- They are in their own default class, `nao_touch`: geom group 4, hidden by default (MuJoCo's `4` key shows them), visual-only (`contype=conaffinity=0`) and translucent. Not being `nao_visual`, they **stay when Aldebaran's meshes are loaded**, so the zones are the same over either visual. Camera renders draw groups 0 to 2 only, so a frame never shows them.
+- `model.TOUCH_ZONES: Mapping[str, str]` maps each zone geom's name to its ALMemory key (`"touch_Head_Front"` → `"Device/SubDeviceList/Head/Touch/Front/Sensor/Value"`).
+- **On the placeholder**, the sensors are also drawn, as `nao_visual` geoms of their own so they go with the placeholder: three grey segments along the top of the head, three small grey pads on each hand cover, where the URDF puts the sensors: `Back` on top (the palm faces down at the zero pose), `Left` and `Right` on the hand's sides, two grey bumpers at the rounded front of each foot, each turned to follow its curve, and a grey button disc on the chest. They give the placeholder the parts a later touch input will act on. The zones overlap them, a hair larger.
+- **Tests**: every key of `TOUCH_ZONES` names a geom of class `nao_touch` in both variants; each zone overlaps its placeholder touch visual (`mj_geomDistance` at most 0); none of the head's zones and touch visuals is seen by a head camera at the zero pose (a hand's can be, as the real hand is: the arms point forward) (rays through a 33×33 grid of each image, `mj_ray`); the zones stay when Aldebaran's meshes are loaded (and sit on them, [meshes.md](meshes.md)).
 
 ### Visuals: `placeholder` and `aldebaran`
 
@@ -74,6 +85,7 @@ The model holds the robot only. A scene is an MJCF file with the world around it
 
 ```python
 JOINT_NAMES: tuple[str, ...]                        # the 26 names above, NAOqi order
+TOUCH_ZONES: Mapping[str, str]                      # zone geom name -> ALMemory key (Touch zones)
 Variant = Literal["auto", "placeholder", "aldebaran"]
 
 def resolve_variant(variant: Variant = "auto") -> Literal["placeholder", "aldebaran"]
@@ -105,4 +117,5 @@ class PoseWriter:
 ## Open questions
 
 1. **Effector offsets**: the exact NAOqi end-effector points (hand and foot effectors are offset from the wrist and ankle frames). These come from the URDF frames where they match, otherwise from the NAOqi documentation. `check-model` validates them. Against NAOqi 2.1 every effector now matches within 0.03 mm and 0.03°. NAOqi 2.8 is still to check.
-2. **NAO V6**: v1 is V5 geometry. Whether V6 (NAOqi 2.8) needs its own URDF and camera field of view is open.
+2. **Left and right on the hands**: following the URDF's sensor frames, a hand's `Left` sensor is on its robot-left side (+y) and `Right` on its robot-right side, for both hands. Touching a real NAO's hands would confirm NAOqi names them so.
+3. **NAO V6**: v1 is V5 geometry. Whether V6 (NAOqi 2.8) needs its own URDF and camera field of view is open.

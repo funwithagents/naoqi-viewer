@@ -48,12 +48,25 @@ f 2 3 4
 
 def png(width: int, height: int, rgb: tuple[int, int, int]) -> bytes:
     """A plain RGB PNG, written by hand so the tests need no imaging library."""
+    return png_pixels([[rgb] * width for _ in range(height)])
+
+
+# r1's atlas in small: skin on the left; on the right the coloured-part swatch above and the
+# eyes' swatch below, both the same blue.
+SKIN = (230, 230, 225)
+SWATCH = (8, 38, 224)
+ATLAS = [[SKIN, SKIN, SWATCH, SWATCH]] * 2 + [[SKIN, SKIN, SWATCH, SWATCH]] * 2
+
+
+def png_pixels(pixels: list[list[tuple[int, int, int]]]) -> bytes:
+    """An RGB PNG of `pixels` (rows from the top), written by hand: no imaging library."""
 
     def chunk(kind: bytes, data: bytes) -> bytes:
         body = kind + data
         return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
 
-    rows = b"".join(b"\x00" + bytes(rgb) * width for _ in range(height))
+    height, width = len(pixels), len(pixels[0])
+    rows = b"".join(b"\x00" + b"".join(bytes(rgb) for rgb in row) for row in pixels)
     header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
     return (
         b"\x89PNG\r\n\x1a\n"
@@ -68,7 +81,7 @@ def write_release_tree(root: Path, release: str) -> Path:
     folder = root / meshes.archive_name(release)
     (folder / "meshes").mkdir(parents=True)
     (folder / "textures").mkdir()
-    (folder / "textures" / "skin.png").write_bytes(png(2, 2, (230, 230, 225)))
+    (folder / "textures" / "skin.png").write_bytes(png_pixels(ATLAS))
     entries: dict[str, list[dict[str, object]]] = {}
     for visual in meshes.visual_table():
         stem = Path(visual.mesh).stem

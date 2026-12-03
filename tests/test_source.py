@@ -10,7 +10,20 @@ from mock_naoqi import MockNaoqi, Target
 from rates import assert_rate_settles
 
 from naoqi_viewer.model import JOINT_NAMES
-from naoqi_viewer.source import NaoqiSource, Sample, connect, normalize_url
+from naoqi_viewer.source import (
+    NaoqiSource,
+    Sample,
+    TargetInfo,
+    connect,
+    normalize_url,
+)
+
+RED_V5 = {  # as read on a red NAO V5 under NAOqi 2.1.4.13
+    "RobotConfig/Body/Type": "Nao",
+    "RobotConfig/Body/Version": "5.0.0",
+    "RobotConfig/Body/Color": "RedP185C",
+    "RobotConfig/Head/Color": "RedP185C",
+}
 
 TILTED_TORSO = (1, 0, 0, 0.2, 0, 1, 0, -0.1, 0, 0, 1, 0.3, 0, 0, 0, 1)
 
@@ -127,6 +140,79 @@ def test_target_identification(
         mock.close()
 
 
+@pytest.mark.parametrize(
+    ("target", "robot", "expected"),
+    [
+        ("real", RED_V5, ("Nao", "5.0.0", "RedP185C", "NAO V5")),
+        (
+            "naoqi-sim",
+            {"RobotConfig/Body/Type": "Nao", "RobotConfig/Body/Version": "6.0.0"},
+            ("Nao", "6.0.0", None, "NAO V6"),
+        ),
+        # A desktop naoqi-bin publishes none of the keys.
+        ("virtual", {}, (None, None, None, None)),
+        # The head's colour when the body names none; values stripped, empty ones dropped.
+        (
+            "naoqi-sim",
+            {
+                "RobotConfig/Body/Type": "",
+                "RobotConfig/Body/Version": " 4.0.0 ",
+                "RobotConfig/Head/Color": "Orange021C",
+            },
+            (None, "4.0.0", "Orange021C", "V4"),
+        ),
+        # The body's colour first.
+        (
+            "real",
+            {
+                "RobotConfig/Body/Color": "BlueP326C",
+                "RobotConfig/Head/Color": "RedP185C",
+            },
+            (None, None, "BlueP326C", None),
+        ),
+    ],
+)
+def test_robot_identification(
+    target: Target,
+    robot: dict[str, str],
+    expected: tuple[str | None, str | None, str | None, str | None],
+):
+    mock = MockNaoqi(target=target, robot=robot).start()
+    try:
+        with closing(NaoqiSource(mock.url)) as src:
+            wait_until(lambda: src.info is not None)
+            info = src.info
+            assert info is not None
+            assert (
+                info.robot_type,
+                info.robot_version,
+                info.robot_color,
+                info.robot,
+            ) == expected
+    finally:
+        mock.close()
+
+
+@pytest.mark.parametrize(
+    ("robot_type", "robot_version", "label"),
+    [
+        ("Nao", "5.0.0", "NAO V5"),
+        ("Nao", "3.3.0", "NAO V3.3"),
+        ("Pepper", "1.8", "Pepper V1.8"),
+        ("Nao", "6.0.0-rc", "NAO 6.0.0-rc"),
+        ("Nao", "6", "NAO 6"),
+        (None, None, None),
+    ],
+)
+def test_robot_label(
+    robot_type: str | None, robot_version: str | None, label: str | None
+):
+    info = TargetInfo(
+        "tcp://nao.local:9559", "real", "2.1.4.13", robot_type, robot_version
+    )
+    assert info.robot == label
+
+
 def test_nothing_before_the_first_connection():
     with closing(NaoqiSource(free_url())) as src:
         time.sleep(0.3)
@@ -170,16 +256,18 @@ def test_reconnects_after_naoqi_restarts_and_reidentifies(
 
         mock.target = "naoqi-sim"
         mock.version = "0.4.0"
+        mock.robot = RED_V5
         mock.restart()
         mock.set_pose({"LElbowRoll": -1.0})
         wait_until(
             lambda: latest(src).pose.angles["LElbowRoll"] == pytest.approx(-1.0),
             timeout=10,
         )
-        assert src.info is not None and (src.info.target, src.info.naoqi_version) == (
-            "naoqi-sim",
-            "0.4.0",
-        )
+        assert src.info is not None and (
+            src.info.target,
+            src.info.naoqi_version,
+            src.info.robot,
+        ) == ("naoqi-sim", "0.4.0", "NAO V5")
 
 
 def test_connects_once_naoqi_appears():
