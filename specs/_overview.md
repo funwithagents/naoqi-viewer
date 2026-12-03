@@ -45,7 +45,7 @@ NaoqiViewerConfig (config.py)            render loop, 60 Hz (viewer.py) ◀─�
 | --- | --- | --- | --- |
 | Configuration | Caller | `NaoqiViewerConfig`: mode, headless, NAOqi URL and rate, scene and visuals, ghost; JSON loaders, errors naming the key; embeddable as a block of another program's config | [config.md](config.md) |
 | `NaoqiViewer` client | Caller | Starts the viewer process (`mjpython` on macOS, plain Python when headless), waits for its ready line, sends requests, relays its logs, ties its lifetime to the caller's. Standard library and `numpy` only | [api.md](api.md) |
-| Protocol | Both | Length-prefixed JSON header plus raw payload over one loopback TCP connection: `hello`, `status`, `camera_frame`, `stop`, the props ops (protocol 2) | [api.md](api.md) |
+| Protocol | Both | Length-prefixed JSON header plus raw payload over one loopback TCP connection: `hello`, `status`, `camera_frame`, `stop`, the props ops (protocol 2), and the events the viewer pushes, `touch` (protocol 3) | [api.md](api.md) |
 | Viewer process | Viewer process | Loads the world, builds the pose source, runs the loop, answers requests between frames on the thread that owns the OpenGL contexts | [api.md](api.md) |
 | Pose source | Viewer process, its own thread | `wait_for_target` before the window, which names the robot to draw; `connect()` in one cancellable attempt; `NaoqiSource` polls measured (and optionally commanded) angles and the torso pose at 50 Hz, reconnects with backoff, identifies the target (`real`, `naoqi-sim`, `virtual`) and the robot (`NAO V5`, `Pepper (body 1.1.0)`, its colour) | [source.md](source.md) |
 | Camera source and display | Viewer process, its own thread; drawn by the window | `CameraSource` subscribes both head cameras in `ALVideoDevice` (QVGA, YUV422 converted to RGB, 10 fps) and polls them; the window draws the two pictures in its top-right corner, with their age in the status overlay. Off by default (`cameras_display`) | [cameras.md](cameras.md) |
@@ -101,7 +101,8 @@ naoqi-viewer depends on libqi (`qi`), `mujoco`, `numpy`, `platformdirs` and `pyy
 | Robot identity (`NAO V5` in the overlay and `status()`) and the meshes' shell colour | Built and tested, against the mock NAOqi, the installed `r1` meshes and a red NAO V5 under NAOqi 2.1 ([source.md](source.md), [meshes.md](meshes.md), [viewer.md](viewer.md)) |
 | Touch zones in the model (14 sensors, named after their ALMemory keys, checked on a NAO V5) and their placeholder parts | Built and tested ([model.md](model.md)) |
 | Pepper: its model from the Pepper 1.0 URDF with placeholder visuals and 8 touch zones, the robot read from NAOqi before the window opens, its meshes in naoqi-meshes `r2`, the two-step license | Built and tested, against the mock NAOqi and naoqi-sim's Pepper on NAOqi 2.5 (`check-model` at 0.00 mm, the live tier headless and windowed), its Aldebaran meshes from naoqi-meshes `r2` ([model.md](model.md), [api.md](api.md), [meshes.md](meshes.md)) |
-| Camera streaming to the caller, touch from clicks | Deferred, each a future protocol op ([api.md](api.md)); clicks will use the model's touch zones |
+| Touch from a double-click on a touch zone, a `touch` event to the caller (protocol 3) | Planned ([viewer.md](viewer.md), [api.md](api.md), [model.md](model.md)) |
+| Camera streaming to the caller | Deferred, a future protocol op ([api.md](api.md)) |
 
 ## Licensing
 
