@@ -25,7 +25,7 @@ from naoqi_viewer import protocol
 from naoqi_viewer.cameras import CameraSource
 from naoqi_viewer.config import ConfigError, NaoqiViewerConfig, Robot, is_scene_path
 from naoqi_viewer.meshes import ShellPainter
-from naoqi_viewer.model import load_world, resolve_variant
+from naoqi_viewer.model import TOUCH_SENSORS, load_world, resolve_variant
 from naoqi_viewer.people import PeopleSource
 from naoqi_viewer.props import POOL_NAMES, PropError, Props
 from naoqi_viewer.source import NaoqiSource, PoseSource, Sample, wait_for_target
@@ -162,6 +162,11 @@ class RequestServer:
                 return
             header, payload = self.handle(model, data, sample, request)
             self._send(header, payload)
+
+    def on_touch(self, zone: str) -> None:
+        """The window's touch hook: tell the caller which sensor a double-click touched. Runs on
+        the render loop's thread, as the answers do, so an event never cuts into one."""
+        self._send({"event": "touch", "sensor": TOUCH_SENSORS[zone], "zone": zone}, b"")
 
     def handle(
         self,
@@ -477,6 +482,7 @@ def main(argv: list[str] | None = None) -> int:
                 people=people,
                 shell=shell,
                 on_frame=server.on_frame,
+                on_touch=server.on_touch,
                 stop=server.stop,
             )
     except Exception as exc:

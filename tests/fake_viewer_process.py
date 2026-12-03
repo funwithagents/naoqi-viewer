@@ -1,7 +1,7 @@
 """A fake viewer process for client tests: speaks the protocol, no MuJoCo, no window, no NAOqi.
 
 `NaoqiViewer.launch()` runs it in place of `python -m naoqi_viewer.viewer_process <config>` (see test_client.py).
-NAOQI_FAKE_VIEWER picks a scripted behavior; NAOQI_FAKE_VIEWER_OPS names a file where each received op
+NAOQI_FAKE_VIEWER picks a scripted behavior (`events`: touch events pushed before each `status` answer); NAOQI_FAKE_VIEWER_OPS names a file where each received op
 is appended, one per line.
 """
 
@@ -106,6 +106,23 @@ try:
                 mode=config["mode"],
             )
         elif op == "status":
+            if behavior == "events":
+                # Events pushed before the answer, as a window's touches can be: one this
+                # client does not know, then two touches.
+                for event in (
+                    {"event": "wave", "hand": "left"},
+                    {
+                        "event": "touch",
+                        "sensor": "Head/Touch/Front",
+                        "zone": "touch_Head_Front",
+                    },
+                    {
+                        "event": "touch",
+                        "sensor": "RHand/Touch/Back",
+                        "zone": "touch_RHand_Back",
+                    },
+                ):
+                    protocol.write_message(connection, event)
             reply.update(
                 mode=config["mode"],
                 target="naoqi-sim",

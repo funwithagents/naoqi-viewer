@@ -16,6 +16,8 @@ naoqi-viewer is one of the three packages of the NAO toolkit (naoqi-bridge, naoq
 
 The window shows a status overlay (target, NAOqi version, the robot and its colour as it reports them, such as `NAO V5 · RedP185C`, update rate, data age, and the camera images' age when they are shown; toggle it with `F9`). It can also show a **ghost**: a translucent copy of the commanded pose drawn over the measured one, which shows limbs that are blocked or have stiffness off.
 
+A double-click on one of the robot's touch sensors (the three on top of its head, the three on the back of each hand, the bumpers at the front of its feet, the chest button) touches it: the sensor flashes, and the program that launched the viewer gets a `TouchEvent` naming it through `NaoqiViewer(config, on_event=...)`. The viewer only reports the touch; what it does is the caller's (naoqi-sim presses the sensor in its NAOqi). A double-click anywhere else keeps MuJoCo's meaning.
+
 ## Install
 
 Requirements: Python 3.12 or 3.13 on **macOS 11+ arm64**, **Linux x86_64** (glibc 2.28+) or **Windows x64**. These are the platforms the libqi wheels cover.
