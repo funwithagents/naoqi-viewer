@@ -16,9 +16,10 @@ import zipfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
-from typing import Any, TextIO
+from typing import Any, Literal, TextIO
 
 import mujoco
+import numpy as np
 import platformdirs
 
 # The pinned naoqi-meshes release (tag r<N>) of the V40 meshes, the ones the V5 URDF uses.
@@ -279,6 +280,9 @@ def fetch(
 def apply_visuals(spec: mujoco.MjSpec, directory: Path) -> None:
     """Swap the placeholder visuals of a nao.xml spec for the installed Aldebaran meshes."""
     manifest = load_manifest(directory)
+    textures: set[str] = (
+        set()
+    )  # one texture per PNG: every textured part of r1 shares the atlas
     for geom in [g for g in spec.geoms if g.classname.name == "nao_visual"]:
         spec.delete(geom)
     visual_class = spec.find_default("nao_visual")
@@ -294,12 +298,15 @@ def apply_visuals(spec: mujoco.MjSpec, directory: Path) -> None:
             mesh.inertia = mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL
             material = spec.add_material(name=name)
             if part.get("texture"):
-                spec.add_texture(
-                    name=name,
-                    file=str(directory / part["texture"]),
-                    type=mujoco.mjtTexture.mjTEXTURE_2D,
-                )
-                material.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = name
+                texture = TEXTURE_PREFIX + PurePosixPath(part["texture"]).stem
+                if texture not in textures:
+                    spec.add_texture(
+                        name=texture,
+                        file=str(directory / part["texture"]),
+                        type=mujoco.mjtTexture.mjTEXTURE_2D,
+                    )
+                    textures.add(texture)
+                material.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = texture
             else:
                 material.rgba = list(part["rgba"])
             body.add_geom(
@@ -311,3 +318,118 @@ def apply_visuals(spec: mujoco.MjSpec, directory: Path) -> None:
                 pos=list(visual.pos),
                 quat=list(visual.quat),
             )
+
+
+# --- Shell colour ------------------------------------------------------------------------
+
+TEXTURE_PREFIX = "aldebaran_texture_"
+
+ShellColor = Literal["red", "orange", "blue", "light-blue", "grey", "light-grey"]
+
+# Matched to the real shells: Pantone 185 C (the RedP185C a red V5 reports), Pantone 021 C (an
+# orange V4's Orange021C), and by eye to photographs a V4's pale blue, a V5's dark blue and a V6's
+# metallic dark grey (a shade lighter than the atlas's structure grey, so the parts stay
+# readable). Light grey is a neutral colour no NAO was sold in.
+SHELL_RGB: dict[ShellColor, tuple[int, int, int]] = {
+    "red": (228, 0, 43),
+    "orange": (254, 80, 0),
+    "blue": (30, 70, 160),
+    "light-blue": (90, 170, 230),
+    "grey": (94, 98, 104),
+    "light-grey": (185, 188, 192),
+}
+
+# A colour name is read by the first of these words found in it, letters only, case ignored:
+# Orange021C, LightBlue, RedP185C, Blue, Grey (the names naoqi-sim publishes), and any other.
+_COLOR_WORDS: tuple[tuple[str, ShellColor], ...] = (
+    ("lightblue", "light-blue"),
+    ("red", "red"),
+    ("orange", "orange"),
+    ("blue", "blue"),
+    ("grey", "grey"),
+    ("gray", "grey"),
+)
+_VERSION_COLORS: dict[str, ShellColor] = {"4": "orange", "5": "blue", "6": "grey"}
+
+# r1's atlas: the "Colored part" swatch is this blue, in the upper half; the eyes' swatch is the
+# same blue, in the lower half, and keeps it.
+_SWATCH_RGB = (8, 38, 224)
+
+
+def shell_color(color: str | None, version: str | None) -> ShellColor:
+    """The colour of the robot's shell: the one it names (by the first colour word in the name),
+    else its version's usual one (V4 orange, V5 blue, V6 grey), else light grey."""
+    if color is not None:
+        name = "".join(c for c in color.lower() if c.isalpha())
+        found = [
+            (name.find(word), i)
+            for i, (word, _) in enumerate(_COLOR_WORDS)
+            if word in name
+        ]
+        if found:
+            return _COLOR_WORDS[min(found)[1]][1]
+    if version is not None:
+        major = version.strip().split(".")[0]
+        if major in _VERSION_COLORS:
+            return _VERSION_COLORS[major]
+    return "light-grey"
+
+
+class ShellPainter:
+    """Paints the Aldebaran atlas's coloured-part swatch of a compiled model, in memory.
+
+    `find` locates the swatch before anything is painted, since painted pixels lose its colour.
+    After a `paint` that changed something, the textures in `texture_ids` must be uploaded again
+    to every OpenGL context that holds them; `version` counts those changes.
+    """
+
+    def __init__(
+        self, model: mujoco.MjModel, swatches: dict[int, tuple[np.ndarray, np.ndarray]]
+    ) -> None:
+        self._model = model
+        self._swatches = (
+            swatches  # texture id -> (rows, columns) of the swatch's pixels
+        )
+        self.texture_ids: tuple[int, ...] = tuple(swatches)
+        self.color: ShellColor | None = None
+        self.version = 0
+
+    @classmethod
+    def find(cls, model: mujoco.MjModel) -> "ShellPainter | None":
+        """The painter of `model`'s Aldebaran atlas, or None when it has no swatch to paint
+        (placeholder visuals, or an atlas laid out otherwise)."""
+        swatches: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+        for texture in range(model.ntex):
+            if not model.texture(texture).name.startswith(TEXTURE_PREFIX):
+                continue
+            if model.tex_nchannel[texture] < 3:
+                continue
+            pixels = _texture_pixels(model, texture)
+            upper = pixels[: pixels.shape[0] // 2, :, :3]
+            rows, columns = np.nonzero(np.all(upper == _SWATCH_RGB, axis=2))
+            if rows.size:
+                swatches[texture] = (rows, columns)
+        return cls(model, swatches) if swatches else None
+
+    def paint(self, color: ShellColor) -> bool:
+        """Paint the swatch `color`; False (and nothing done) when it already is."""
+        if color == self.color:
+            return False
+        rgb = np.array(SHELL_RGB[color], dtype=np.uint8)
+        for texture, (rows, columns) in self._swatches.items():
+            _texture_pixels(self._model, texture)[rows, columns, :3] = rgb
+        self.color = color
+        self.version += 1
+        return True
+
+
+def _texture_pixels(model: mujoco.MjModel, texture: int) -> np.ndarray:
+    """A writable (height, width, channels) view of a texture in `model.tex_data`, row 0 at the
+    top of the image as its PNG is drawn."""
+    height = int(model.tex_height[texture])
+    width = int(model.tex_width[texture])
+    channels = int(model.tex_nchannel[texture])
+    start = int(model.tex_adr[texture])
+    return model.tex_data[start : start + height * width * channels].reshape(
+        height, width, channels
+    )

@@ -57,6 +57,8 @@ def test_launch_handshake_and_status(ops_file: Path):
             mode="sim",
             target="naoqi-sim",
             naoqi_version="0.3.0",
+            robot="NAO V6",
+            robot_color=None,
             url=URL,
             variant="placeholder",
             rate=50.0,
@@ -65,6 +67,19 @@ def test_launch_handshake_and_status(ops_file: Path):
         )
     assert received_ops(ops_file) == ["hello", "status", "stop"]
     assert not viewer.running
+
+
+def test_status_from_a_viewer_process_without_the_robot_fields(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("NAOQI_FAKE_VIEWER_NO_ROBOT", "1")
+    with NaoqiViewer(SIM) as viewer:
+        status = viewer.status()
+    assert (status.robot, status.robot_color, status.naoqi_version) == (
+        None,
+        None,
+        "0.3.0",
+    )
 
 
 def test_the_config_reaches_the_viewer_process_intact(

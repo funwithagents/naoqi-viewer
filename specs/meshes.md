@@ -71,9 +71,37 @@ Downloads use `urllib.request` with a timeout. A failed download names the URL.
 
 - removes every placeholder geom (class `nao_visual`);
 - for each table entry and each of its manifest parts, adds a mesh asset (the OBJ's absolute path, the table's scale) and one visual-only mesh geom (`contype=conaffinity=0`, group 1, class `nao_visual`) on the matching body, at the table's placement;
-- gives each geom a material: a MuJoCo 2D texture and material from the part's PNG, or the part's `rgba`.
+- gives each geom a material: one with the part's PNG as its texture, or the part's `rgba`. **A PNG is one texture**, however many parts use it (`aldebaran_texture_<file stem>`): every textured part of `r1` shares Aldebaran's atlas, which would otherwise be loaded 39 times (640×400, 0.75 MB each), and the shell colour (below) paints one texture rather than 39.
 
 Kinematics, joints, sensors, cameras and collision geoms are untouched, so both variants behave the same. The ghost ([viewer.md](viewer.md)) draws the group 1 geoms, so it shows the meshes too, recolored translucent.
+
+### Shell colour
+
+A NAO's shell is white, with coloured parts in one colour that tells robots apart: orange or light blue for a V4, dark blue or red for a V5, dark grey for a V6 (the only colour it was sold in). The Aldebaran meshes show those parts (the top and back of the head, the chest, the shoulders, the ankles and the feet) through one swatch of the atlas, the "Colored part", painted blue in `r1`. The viewer paints that swatch in the colour of the robot it shows. The placeholder visuals are not coloured: the window's status overlay names the robot ([viewer.md](viewer.md)).
+
+**Which colour** (`shell_color(color, version) -> ShellColor`), from the target's `robot_color` and `robot_version` ([source.md](source.md)):
+
+1. The colour the robot names, by the first colour word in its name, letters only, case ignored: `lightblue` → `light-blue`, `red` → `red`, `orange` → `orange`, `blue` → `blue`, `grey` or `gray` → `grey`. The names a NAO is expected to report, and that naoqi-sim publishes, are `Orange021C` and `LightBlue` for a V4, `RedP185C` and `Blue` for a V5, `Grey` for a V6. Only `RedP185C` has been read on a real robot (a red NAO V5), so any other name is read the same way: `BlueP326C` → `blue`, `GreyCoolGray8C` → `grey`, `DarkRed` → `red`, `NaoBlueGrey` → `blue` (the first word wins). The overlay shows the name as read ([viewer.md](viewer.md)), so a robot painted by a guess still says what it reported.
+2. Else (no name, or one with no colour word), by the robot's major version: `4` → `orange`, `5` → `blue`, `6` → `grey`, each the version's usual colour.
+3. Else (no robot read yet, a desktop `naoqi-bin`, another version): `light-grey`, a neutral colour no NAO was sold in, so an unidentified robot never passes for one version.
+
+| `ShellColor` | RGB | Matches |
+| --- | --- | --- |
+| `orange` | `254 80 0` | Pantone 021 C, the `Orange021C` of an orange V4 |
+| `light-blue` | `90 170 230` | A V4's pale blue, matched by eye |
+| `red` | `228 0 43` | Pantone 185 C, the `RedP185C` a red V5 reports |
+| `blue` | `30 70 160` | A V5's dark blue, matched by eye |
+| `grey` | `94 98 104` | A V6's metallic dark grey, matched by eye; a shade lighter than the atlas's own structure grey so the parts stay readable |
+| `light-grey` | `185 188 192` | No robot: neutral, lighter than the V6 grey and darker than the white shell |
+
+There is no colour in the viewer's config: the colour is the robot's. A simulator chooses it by publishing the robot's keys, as naoqi-sim does.
+
+**How it is painted** (`ShellPainter.find(model) -> ShellPainter | None`, in the viewer process):
+
+- Built on the compiled `aldebaran` model, before anything renders. It finds the atlas texture(s) and, in each, the swatch: the pixels of `r1`'s coloured-part blue, `8 38 224`, in the atlas's upper half as the PNG is drawn (the eyes' swatch is the same blue, in its lower half, and stays blue). It keeps those pixels' positions, since they lose that colour once painted. A model with no such swatch (the placeholder, or a future release without it) gets no painter.
+- `paint(colour) -> bool` writes the colour's RGB into those pixels of `model.tex_data`, returns whether anything changed, and counts the changes in `version`. The viewer process paints `light-grey` before the window opens, then the robot's colour whenever it changes ([viewer.md](viewer.md)).
+- A painted texture reaches the screen by being uploaded again to every OpenGL context that holds it: `handle.update_texture` for the window, and the offscreen renderers of camera frames are rebuilt ([api.md](api.md)). Paints are rare (a connection, a reconnection to another robot), so either costs nothing that matters.
+- The change exists only in the viewer process's memory, like the rest of the compiled model (What never happens, below): nothing is written next to the install.
 
 ### Sim mode and camera frames
 
@@ -91,12 +119,15 @@ There is no command to export the meshes or a model that includes them, and no c
   - unlocking, and a path-escaping entry refused;
   - `installed()`, complete or not;
   - a second fetch being a no-op, `--force`, `--remove`, and the atomic result;
-  - `apply_visuals`: no placeholder geom left, a mesh geom per table body, the same body poses as the placeholder;
+  - `apply_visuals`: no placeholder geom left, a mesh geom per table body, the same body poses as the placeholder, one texture per PNG;
+  - `shell_color` over naoqi-sim's five names, other names (case and spaces, a colour word anywhere, the first of two, none), versions and neither, and `ShellPainter` on a test atlas with both blue swatches: the upper one painted, the eyes' one left, `paint` with the same colour a no-op, the placeholder model without a painter;
   - the visual table against the URDF;
   - the **asset guard**: `git ls-files` lists no `.dae`, `.stl`, `.obj`, `.msh`, `.run` or `.zip`, nor a texture image outside the docs, and `src/naoqi_viewer/` holds none. The one exception is the props' four public-domain portraits, named one by one in `src/naoqi_viewer/portraits/` next to their `ATTRIBUTION.md` ([props.md](props.md)): any other image there, or one missing from the attribution, fails the guard.
-- **E2e tier (`tests-e2e/test_meshes_live.py`)**: runs against a real install. It **skips** when `installed()` is `None`, unless `NAOQI_VIEWER_REQUIRE_MESHES` is set, which turns the skip into a failure. It needs no NAOqi: it loads `load_world(variant="aldebaran")`, poses it with `PoseWriter`, renders offscreen, and checks that every table body carries a mesh geom and that the render differs from the placeholder one.
+- **E2e tier (`tests-e2e/test_meshes_live.py`)**: runs against a real install. It **skips** when `installed()` is `None`, unless `NAOQI_VIEWER_REQUIRE_MESHES` is set, which turns the skip into a failure. It needs no NAOqi: it loads `load_world(variant="aldebaran")`, poses it with `PoseWriter`, renders offscreen, and checks that every table body carries a mesh geom and that the render differs from the placeholder one. It also finds the painter's swatch in the real atlas (`r1`'s layout is what the painter relies on), and checks that painting it `red` turns pixels of the render red.
 - **CI (`meshes` job, [ci.md](ci.md))**: `scripts/ci_fetch_meshes.py` runs `naoqi-viewer fetch-meshes` under a pseudo-terminal (the standard library's `pty`) and types `yes`. Then `pytest tests-e2e/test_meshes_live.py` runs with `NAOQI_VIEWER_REQUIRE_MESHES=1`. The archive is fetched on every run and never cached. `pty` is POSIX only: the driver's two fast-tier tests skip on Windows, and the `meshes` job runs on Linux. What is platform-specific in the meshes (the data directory, extraction, paths handed to MuJoCo) is covered on all three platforms by the fast tier's test-built archive.
 
 ## Open questions
 
-None currently. The pinned release is `r1`: all 39 meshes, each one textured part sharing Aldebaran's texture atlas.
+1. **The colour names**: only `RedP185C` has been read on a real robot. A real robot that reports another name confirms or extends the list; the colour-word rule covers it meanwhile. A V4 or V5 that reports no colour (an older system) shows its version's usual colour. Only red and orange have a Pantone reference; the other RGB values are matched by eye to photographs, and a better reference can replace them.
+
+The pinned release is `r1`: all 39 meshes, each one textured part sharing Aldebaran's texture atlas.

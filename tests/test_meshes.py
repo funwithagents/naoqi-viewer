@@ -13,6 +13,8 @@ import numpy as np
 import pytest
 from mesh_archive import (
     LICENSE_TEXT,
+    SKIN,
+    SWATCH,
     FakeRelease,
     install_fake_release,
     write_release_tree,
@@ -316,6 +318,82 @@ def test_apply_visuals_swaps_the_placeholders_for_meshes(release: FakeRelease):
     np.testing.assert_allclose(
         _posed_bodies(model), _posed_bodies(placeholder.compile()), atol=1e-12
     )
+    # Every textured part shares one texture per PNG, not a copy each.
+    assert model.ntex == 1
+    assert model.texture(0).name == "aldebaran_texture_skin"
+
+
+def _atlas(model: mujoco.MjModel) -> np.ndarray:
+    return (
+        model.tex_data[: model.tex_height[0] * model.tex_width[0] * 3]
+        .reshape(model.tex_height[0], model.tex_width[0], 3)
+        .copy()
+    )
+
+
+def _aldebaran_model(path: Path) -> mujoco.MjModel:
+    spec = mujoco.MjSpec.from_file(str(NAO_XML))
+    meshes.apply_visuals(spec, path)
+    return spec.compile()
+
+
+def test_the_shell_painter_paints_the_coloured_part_and_not_the_eyes(
+    release: FakeRelease,
+):
+    path, _ = fetch(Terminal("yes\n"))
+    model = _aldebaran_model(path)
+    painter = meshes.ShellPainter.find(model)
+    assert painter is not None
+
+    assert painter.paint("red")
+    atlas = _atlas(model)
+    assert (atlas[:2, 2:] == meshes.SHELL_RGB["red"]).all()  # the coloured part
+    assert (atlas[2:, 2:] == SWATCH).all()  # the eyes keep their blue
+    assert (atlas[:, :2] == SKIN).all()
+
+    version = painter.version
+    assert not painter.paint("red")  # the same colour again: nothing to upload
+    assert painter.version == version
+    # The swatch is remembered once found, though painting took its blue away.
+    assert painter.paint("grey") and painter.version == version + 1
+    assert (_atlas(model)[:2, 2:] == meshes.SHELL_RGB["grey"]).all()
+
+
+def test_no_shell_painter_without_the_meshes():
+    model = mujoco.MjSpec.from_file(str(NAO_XML)).compile()
+    assert meshes.ShellPainter.find(model) is None
+
+
+@pytest.mark.parametrize(
+    ("color", "version", "shell"),
+    [
+        # The names naoqi-sim publishes: a V4, a V5, a V6.
+        ("Orange021C", "4.0.0", "orange"),
+        ("LightBlue", "4.0.0", "light-blue"),
+        ("RedP185C", "5.0.0", "red"),  # also what a real red V5 reports
+        ("Blue", "5.0.0", "blue"),
+        ("Grey", "6.0.0", "grey"),
+        # Other names: the first colour word, wherever it is, case and spaces ignored.
+        (" light blue ", None, "light-blue"),
+        ("Blue2995C", "4.0.0", "blue"),
+        ("BlueP326C", "4.0.0", "blue"),
+        ("Red186C", None, "red"),
+        ("GreyCoolGray8C", None, "grey"),
+        ("GrayP431C", None, "grey"),
+        (" greyish", None, "grey"),
+        ("DarkRed", "6.0.0", "red"),
+        ("NaoBlueGrey", None, "blue"),
+        (None, "4.0.0", "orange"),
+        (None, "5.0.0", "blue"),
+        (None, "6.0.0", "grey"),
+        ("PurpleP999C", "6.0.0", "grey"),  # a colour of no known family: the version's
+        (None, "3.3.0", "light-grey"),
+        ("", None, "light-grey"),
+        (None, None, "light-grey"),
+    ],
+)
+def test_shell_color(color: str | None, version: str | None, shell: str):
+    assert meshes.shell_color(color, version) == shell
 
 
 def _placeholder_count() -> int:

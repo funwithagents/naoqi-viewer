@@ -30,11 +30,44 @@ class Sample:
     received_at: float  # time.monotonic() when the sample arrived
 
 
+# What a NAO publishes about itself, as its robot model lists it (naoqi-sim publishes them too).
+_ROBOT_KEYS = (
+    "RobotConfig/Body/Type",
+    "RobotConfig/Body/Version",
+    "RobotConfig/Body/Color",
+    "RobotConfig/Head/Color",
+)
+
+
 @dataclass(frozen=True)
 class TargetInfo:
     url: str
     target: Target
     naoqi_version: str | None
+    robot_type: str | None = None  # RobotConfig/Body/Type: "Nao"
+    robot_version: str | None = None  # RobotConfig/Body/Version: "5.0.0"
+    robot_color: str | None = (
+        None  # RobotConfig/Body/Color, else Head/Color: "RedP185C"
+    )
+
+    @property
+    def robot(self) -> str | None:
+        """The robot for people: "NAO V5"; None when neither its type nor its version is known."""
+        parts: list[str] = []
+        if self.robot_type is not None:
+            parts.append("NAO" if self.robot_type == "Nao" else self.robot_type)
+        if self.robot_version is not None:
+            parts.append(_version_label(self.robot_version))
+        return " ".join(parts) or None
+
+
+def _version_label(version: str) -> str:
+    """ "5.0.0" -> "V5", "3.3.0" -> "V3.3"; anything not of that shape as given."""
+    numbers = version.split(".")
+    if len(numbers) < 2 or not all(n.isdigit() for n in numbers):
+        return version
+    major, minor = int(numbers[0]), int(numbers[1])
+    return f"V{major}" if minor == 0 else f"V{major}.{minor}"
 
 
 class PoseSource(Protocol):
@@ -90,12 +123,36 @@ def connect(url: str, *, cancel: threading.Event | None = None) -> Any:
 def identify(session: Any, url: str) -> TargetInfo:
     services = {service["name"] for service in session.services()}
     if "NaoqiSim" in services:
-        version = session.service("ALMemory").getData("NaoqiSim/NaoqiVersion")
-        return TargetInfo(url, "naoqi-sim", str(version))
-    if "ALSystem" in services:
-        return TargetInfo(url, "real", str(session.service("ALSystem").systemVersion()))
-    # A plain desktop naoqi-bin has neither service, and no way to ask its version.
-    return TargetInfo(url, "virtual", None)
+        target: Target = "naoqi-sim"
+        version = str(session.service("ALMemory").getData("NaoqiSim/NaoqiVersion"))
+    elif "ALSystem" in services:
+        target, version = "real", str(session.service("ALSystem").systemVersion())
+    else:
+        # A plain desktop naoqi-bin has neither service, and no way to ask its version.
+        target, version = "virtual", None
+    robot_type, robot_version, body_color, head_color = _robot_keys(session)
+    return TargetInfo(
+        url,
+        target,
+        version,
+        robot_type=robot_type,
+        robot_version=robot_version,
+        robot_color=body_color if body_color is not None else head_color,
+    )
+
+
+def _robot_keys(session: Any) -> list[str | None]:
+    """The `RobotConfig/` keys, each a stripped string or None (missing, empty). A target that
+    can't answer has none: the robot only labels the window and colours the meshes."""
+    try:
+        values = session.service("ALMemory").getListData(list(_ROBOT_KEYS))
+    except RuntimeError as exc:
+        _log.info("could not read which robot it is: %s", exc)
+        return [None] * len(_ROBOT_KEYS)
+    texts = [None if v is None else str(v).strip() or None for v in values]
+    if len(texts) != len(_ROBOT_KEYS):
+        return [None] * len(_ROBOT_KEYS)
+    return texts
 
 
 class NaoqiSource:
@@ -146,10 +203,11 @@ class NaoqiSource:
                 session = connect(self._url, cancel=self._stop)
                 self._info = identify(session, self._url)
                 _log.info(
-                    "connected to %s (%s, NAOqi %s)",
+                    "connected to %s (%s, NAOqi %s, %s)",
                     self._url,
                     self._info.target,
                     self._info.naoqi_version,
+                    self._info.robot or "unknown robot",
                 )
                 delay = _RECONNECT_FIRST_DELAY
                 self._poll(session)

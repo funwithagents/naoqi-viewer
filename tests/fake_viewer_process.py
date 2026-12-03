@@ -103,6 +103,9 @@ try:
                 pose_seq=12,
                 data_age=0.008,
             )
+            # An older viewer process sends no robot fields.
+            if not os.environ.get("NAOQI_FAKE_VIEWER_NO_ROBOT"):
+                reply.update(robot="NAO V6", robot_color=None)
         elif op == "camera_frame" and config["mode"] == "sim":
             width, height = request["width"], request["height"]
             # Each pixel encodes its row in red and its column in green, and the camera in blue.

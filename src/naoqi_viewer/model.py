@@ -48,6 +48,24 @@ def resolve_variant(variant: Variant = "auto") -> Literal["placeholder", "aldeba
     )
 
 
+# NAO's touch sensors: each zone geom of nao.xml (class nao_touch), and the ALMemory key of the
+# sensor it stands for, so a click on a zone can name what it presses.
+_TOUCH_SENSORS = (
+    "Head/Touch/Front", "Head/Touch/Middle", "Head/Touch/Rear",
+    "LHand/Touch/Back", "LHand/Touch/Left", "LHand/Touch/Right",
+    "RHand/Touch/Back", "RHand/Touch/Left", "RHand/Touch/Right",
+    "LFoot/Bumper/Left", "LFoot/Bumper/Right",
+    "RFoot/Bumper/Left", "RFoot/Bumper/Right",
+    "ChestBoard/Button",
+)  # fmt: skip
+TOUCH_ZONES: Mapping[str, str] = {
+    "touch_" + sensor.replace("/Touch/", "_").replace("/", "_"): (
+        f"Device/SubDeviceList/{sensor}/Sensor/Value"
+    )
+    for sensor in _TOUCH_SENSORS
+}
+
+
 def _scene_path(scene: str | Path | None) -> Path:
     if isinstance(scene, Path):
         return scene

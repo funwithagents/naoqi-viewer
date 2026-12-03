@@ -47,13 +47,13 @@ NaoqiViewerConfig (config.py)            render loop, 60 Hz (viewer.py) ◀─�
 | `NaoqiViewer` client | Caller | Starts the viewer process (`mjpython` on macOS, plain Python when headless), waits for its ready line, sends requests, relays its logs, ties its lifetime to the caller's. Standard library and `numpy` only | [api.md](api.md) |
 | Protocol | Both | Length-prefixed JSON header plus raw payload over one loopback TCP connection: `hello`, `status`, `camera_frame`, `stop`, the props ops (protocol 2) | [api.md](api.md) |
 | Viewer process | Viewer process | Loads the world, builds the pose source, runs the loop, answers requests between frames on the thread that owns the OpenGL contexts | [api.md](api.md) |
-| Pose source | Viewer process, its own thread | `connect()` in one cancellable attempt; `NaoqiSource` polls measured (and optionally commanded) angles and the torso pose at 50 Hz, reconnects with backoff, identifies the target (`real`, `naoqi-sim`, `virtual`) | [source.md](source.md) |
+| Pose source | Viewer process, its own thread | `connect()` in one cancellable attempt; `NaoqiSource` polls measured (and optionally commanded) angles and the torso pose at 50 Hz, reconnects with backoff, identifies the target (`real`, `naoqi-sim`, `virtual`) and the robot (`NAO V5`, its colour) | [source.md](source.md) |
 | Camera source and display | Viewer process, its own thread; drawn by the window | `CameraSource` subscribes both head cameras in `ALVideoDevice` (QVGA, YUV422 converted to RGB, 10 fps) and polls them; the window draws the two pictures in its top-right corner, with their age in the status overlay. Off by default (`cameras_display`) | [cameras.md](cameras.md) |
 | People source and display | Viewer process, its own thread; drawn by the window | `PeopleSource` reads `PeoplePerception/` from ALMemory (10 Hz); the window draws one labelled sphere per person in its user scene, never in a camera render. Off by default (`people_display`) | [people.md](people.md) |
 | Props | Viewer process, render thread | A pool of hidden mocap bodies (4 portrait faces, 8 primitive objects) appended to every sim-mode scene; `viewer.props` spawns, places, despawns and clears them, the window and the camera renders agreeing at every frame | [props.md](props.md) |
 | Viewer loop | Viewer process, main thread | `launch_passive` window at 60 Hz with the status overlay, ghost and attribution; or the windowless headless loop | [viewer.md](viewer.md) |
-| Model and scenes | Viewer process | `nao.xml`, bundled scenes (`empty`, `table`) or a user MJCF, `load_world`, `NaoPose`, `PoseWriter` | [model.md](model.md) |
-| Meshes | User's machine | `fetch-meshes`: typed license acceptance, then the pinned encrypted archive of [naoqi-meshes](https://github.com/funwithagents/naoqi-meshes) (OBJ and PNG) unlocked locally; `variant: "aldebaran"` swaps the placeholder visuals for them | [meshes.md](meshes.md) |
+| Model and scenes | Viewer process | `nao.xml` with its touch zones, bundled scenes (`empty`, `table`) or a user MJCF, `load_world`, `NaoPose`, `PoseWriter` | [model.md](model.md) |
+| Meshes | User's machine | `fetch-meshes`: typed license acceptance, then the pinned encrypted archive of [naoqi-meshes](https://github.com/funwithagents/naoqi-meshes) (OBJ and PNG) unlocked locally; `variant: "aldebaran"` swaps the placeholder visuals for them, their coloured parts painted in the robot's colour (V4 orange, V5 blue, V6 grey, or the colour it names) | [meshes.md](meshes.md) |
 | Model check | Caller's process | `check-model`: random configurations on a NAOqi, effector transforms compared with the model's sites | [check_model.md](check_model.md) |
 | `naoqi-viewer` command | Caller's process | `view --config`, `check-model`; arguments only, logic in the modules | [cli.md](cli.md) |
 
@@ -76,6 +76,7 @@ Both run the same loop and the same pose source; the mode only decides what the 
 - With the camera display on: `ALVideoDevice.subscribeCameras`, `getImagesRemote`, `unsubscribe` and `unsubscribeAllInstances` ([cameras.md](cameras.md)). In sim mode the images are the ones naoqi-sim put there.
 - With the people display on: `ALPeoplePerception.subscribe` at 200 ms and `unsubscribe`, and `ALMemory.getListData` of `PeoplePerception/PeopleList`, `VisiblePeopleList` and each person's `PositionInWorldFrame` ([people.md](people.md)): a real robot's own population, naoqi-sim's, or what a client published.
 - Target identification: the `NaoqiSim` service marks a naoqi-sim target, whose NAOqi version is the ALMemory key `NaoqiSim/NaoqiVersion`; `ALSystem` and `systemVersion()` mark a real robot; neither means a desktop virtual robot. These names are a contract with naoqi-sim.
+- Which robot it is: the ALMemory keys a NAO publishes, `RobotConfig/Body/Type`, `RobotConfig/Body/Version` and the shell's colour, `RobotConfig/Body/Color` or `RobotConfig/Head/Color` ([source.md](source.md)). naoqi-sim publishes them as a NAO does, choosing the colour; a desktop `naoqi-bin` publishes none. The window names the robot, and the Aldebaran meshes take its colour ([meshes.md](meshes.md)).
 
 ### Dependencies
 
@@ -97,7 +98,9 @@ naoqi-viewer depends on libqi (`qi`), `mujoco`, `numpy`, `platformdirs` and `pyy
 | NAOqi 2.8 / NAO V6 | Not validated (model, `check-model`, CI) |
 | Props (faces and objects in sim-mode scenes, protocol 2) | Built and tested, against the mock NAOqi and naoqi-sim's NAOqi 2.1, headless and windowed ([props.md](props.md)) |
 | People display (`people_display`, `PeopleSource`, the markers) | Built and tested, against the mock NAOqi and naoqi-sim's NAOqi 2.1 ([people.md](people.md)) |
-| Camera streaming to the caller, touch from clicks | Deferred, each a future protocol op ([api.md](api.md)) |
+| Robot identity (`NAO V5` in the overlay and `status()`) and the meshes' shell colour | Built and tested, against the mock NAOqi, the installed `r1` meshes and a red NAO V5 under NAOqi 2.1 ([source.md](source.md), [meshes.md](meshes.md), [viewer.md](viewer.md)) |
+| Touch zones in the model (14 sensors, named after their ALMemory keys, checked on a NAO V5) and their placeholder parts | Built and tested ([model.md](model.md)) |
+| Camera streaming to the caller, touch from clicks | Deferred, each a future protocol op ([api.md](api.md)); clicks will use the model's touch zones |
 
 ## Licensing
 

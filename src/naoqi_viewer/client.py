@@ -70,11 +70,19 @@ class ViewerStatus:
     mode: str  # mirror / sim
     target: str | None  # real / naoqi-sim / virtual; None until NAOqi first connects
     naoqi_version: str | None
+    robot: str | None  # "NAO V5"; None until known
+    robot_color: (
+        str | None
+    )  # the colour the robot names, "RedP185C"; None if it names none
     url: str
     variant: str  # placeholder / aldebaran
     rate: float  # pose updates per second
     pose_seq: int
     data_age: float | None  # s; None before the first sample
+
+
+# Status fields added within protocol 2: None from a viewer process that doesn't send them.
+_ADDED_STATUS = frozenset({"robot", "robot_color"})
 
 
 def _floats(value: Any) -> Any:
@@ -381,9 +389,11 @@ class NaoqiViewer:
 
     def status(self) -> ViewerStatus:
         header, _ = self._request("status")
-        return ViewerStatus(
-            **{name: header[name] for name in ViewerStatus.__dataclass_fields__}
-        )
+        fields: dict[str, Any] = {
+            name: header.get(name) if name in _ADDED_STATUS else header[name]
+            for name in ViewerStatus.__dataclass_fields__
+        }
+        return ViewerStatus(**fields)
 
     def wait(self, timeout: float | None = None) -> bool:
         """Wait for the viewer to exit (its window closed); True once it has, or if never launched."""

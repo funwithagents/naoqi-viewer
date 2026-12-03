@@ -13,6 +13,7 @@ from naoqi_viewer import meshes
 from naoqi_viewer import model as nao_model
 from naoqi_viewer.model import (
     JOINT_NAMES,
+    TOUCH_ZONES,
     NaoPose,
     PoseWriter,
     load_world,
@@ -365,12 +366,14 @@ def test_visual_and_collision_geoms_are_separated():
     assert visual
     for geom in spec.geoms:
         compiled = model.geom(geom.name) if geom.name else None
-        assert geom.classname.name in ("nao_visual", "nao_collision")
+        assert geom.classname.name in ("nao_visual", "nao_collision", "nao_touch")
         if compiled is not None and geom.classname.name == "nao_visual":
             assert (compiled.group, compiled.contype, compiled.conaffinity) == (1, 0, 0)
+        if compiled is not None and geom.classname.name == "nao_touch":
+            assert (compiled.group, compiled.contype, compiled.conaffinity) == (4, 0, 0)
     for g in range(model.ngeom):
-        assert model.geom_group[g] in (1, 3)
-        if model.geom_group[g] == 1:
+        assert model.geom_group[g] in (1, 3, 4)
+        if model.geom_group[g] in (1, 4):
             assert model.geom_contype[g] == 0 and model.geom_conaffinity[g] == 0
         else:
             assert model.geom_contype[g] != 0
@@ -401,3 +404,90 @@ def test_head_cameras_do_not_see_the_robots_own_head(world: mujoco.MjModel):
                         u,
                         v,
                     )
+
+
+# --- Touch zones ----------------------------------------------------------------------
+
+
+def _touch_zone_ids(model: mujoco.MjModel) -> dict[str, int]:
+    return {
+        name: mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, name)
+        for name in TOUCH_ZONES
+    }
+
+
+def test_every_naoqi_touch_sensor_has_a_zone_on_its_body():
+    model = mujoco.MjSpec.from_file(str(_NAO_XML)).compile()
+    # Each of NAO's 14 touch sensors, each on the body that carries it.
+    bodies = {
+        "Head": "Head",
+        "LHand": "l_wrist",
+        "RHand": "r_wrist",
+        "LFoot": "l_ankle",
+        "RFoot": "r_ankle",
+        "ChestBoard": "torso",
+    }
+    assert len(TOUCH_ZONES) == 14
+    for name, geom in _touch_zone_ids(model).items():
+        key = TOUCH_ZONES[name]
+        assert geom >= 0, name
+        assert key.startswith("Device/SubDeviceList/") and key.endswith("/Sensor/Value")
+        part = key.removeprefix("Device/SubDeviceList/").split("/")[0]
+        assert model.body(int(model.geom_bodyid[geom])).name == bodies[part], name
+        assert (model.geom_group[geom], model.geom_contype[geom]) == (4, 0)
+
+
+def test_each_zone_covers_its_placeholder_part(world: mujoco.MjModel):
+    data = mujoco.MjData(world)
+    PoseWriter(world).apply(data, _standing({}))
+    zones = _touch_zone_ids(world)
+    fromto = np.zeros(6)
+    for name, zone in zones.items():
+        part = mujoco.mj_name2id(
+            world, mujoco.mjtObj.mjOBJ_GEOM, name.replace("touch_", "pad_")
+        )
+        assert part >= 0 and world.geom_group[part] == 1, name
+        assert mujoco.mj_geomDistance(world, data, zone, part, 0.01, fromto) <= 0, name
+        # And on its own sensor only: no zone reaches another sensor's part.
+        for other in zones:
+            if other != name:
+                other_part = world.geom(other.replace("touch_", "pad_")).id
+                assert (
+                    mujoco.mj_geomDistance(world, data, zone, other_part, 0.01, fromto)
+                    > 0
+                ), (name, other)
+
+
+def test_the_zones_stay_with_aldebarans_meshes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    install_fake_release(tmp_path, monkeypatch)
+    meshes.fetch(stdin=_Terminal("yes\n"), stdout=io.StringIO())
+    model = load_world(variant="aldebaran")
+    assert all(geom >= 0 for geom in _touch_zone_ids(model).values())
+    # The placeholder's drawn parts go with the placeholder.
+    assert mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "pad_Head_Front") == -1
+
+
+def test_head_cameras_see_no_touch_zone_or_part(world: mujoco.MjModel):
+    data = mujoco.MjData(world)
+    PoseWriter(world).apply(data, _standing({}))
+    zones = set(_touch_zone_ids(world).values())
+    parts = {world.geom(name.replace("touch_", "pad_")).id for name in TOUCH_ZONES}
+    touch = zones | parts
+    with_zones = np.array([1, 1, 1, 0, 1, 0], dtype=np.uint8)
+    geom_id = np.zeros(1, dtype=np.int32)
+    for camera in ("CameraTop", "CameraBottom"):
+        cam = data.cam(camera)
+        rot = cam.xmat.reshape(3, 3)
+        half_v = math.radians(world.cam(camera).fovy[0]) / 2
+        half_h = math.atan(math.tan(half_v) * 4 / 3)  # 4:3 images
+        for u in np.linspace(-1, 1, 33):
+            for v in np.linspace(-1, 1, 33):
+                direction = rot @ np.array(
+                    [math.tan(half_h) * u, math.tan(half_v) * v, -1.0]
+                )
+                mujoco.mj_ray(
+                    world, data, cam.xpos, direction, with_zones, 1, -1, geom_id
+                )
+                assert geom_id[0] not in touch, (camera, u, v)

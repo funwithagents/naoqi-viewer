@@ -24,6 +24,7 @@ import numpy as np
 from naoqi_viewer import protocol
 from naoqi_viewer.cameras import CameraSource
 from naoqi_viewer.config import ConfigError, NaoqiViewerConfig, is_scene_path
+from naoqi_viewer.meshes import ShellPainter
 from naoqi_viewer.model import load_world, resolve_variant
 from naoqi_viewer.people import PeopleSource
 from naoqi_viewer.props import POOL_NAMES, PropError, Props
@@ -64,10 +65,16 @@ def _naoqi_viewer_version() -> str:
 
 
 class OffscreenRenderer:
-    """One mujoco.Renderer per resolution, created on first use. Use from a single thread."""
+    """One mujoco.Renderer per resolution, created on first use. Use from a single thread.
 
-    def __init__(self) -> None:
+    A renderer uploads the model's textures when it is built, so after `shell` paints the robot's
+    colour the renderers are built again: a frame shows the colour the window does.
+    """
+
+    def __init__(self, shell: ShellPainter | None = None) -> None:
         self._renderers: dict[tuple[int, int], mujoco.Renderer] = {}
+        self._shell = shell
+        self._shell_version = shell.version if shell is not None else 0
 
     def __call__(
         self,
@@ -77,6 +84,9 @@ class OffscreenRenderer:
         width: int,
         height: int,
     ) -> np.ndarray:
+        if self._shell is not None and self._shell.version != self._shell_version:
+            self._shell_version = self._shell.version
+            self.close()
         renderer = self._renderers.get((width, height))
         if renderer is None:
             # The offscreen buffer must hold the image; the model's default is 640x480.
@@ -257,6 +267,8 @@ class RequestServer:
             "mode": self._mode,
             "target": info.target if info is not None else None,
             "naoqi_version": info.naoqi_version if info is not None else None,
+            "robot": info.robot if info is not None else None,
+            "robot_color": info.robot_color if info is not None else None,
             "url": self._url,
             "variant": self._variant,
             "rate": self._source.rate(),
@@ -350,7 +362,11 @@ def main(argv: list[str] | None = None) -> int:
             message = f"the scene uses {clash!r}, a name reserved for the props pool: {message}"
         return fail(message)
 
-    renderer = OffscreenRenderer() if mode == "sim" else None
+    # The robot's colour on the Aldebaran meshes: neutral until a robot names one (meshes.md).
+    shell = ShellPainter.find(model) if variant == "aldebaran" else None
+    if shell is not None:
+        shell.paint("light-grey")
+    renderer = OffscreenRenderer(shell) if mode == "sim" else None
     if config.headless:
         assert renderer is not None  # the config allows headless in sim mode only
         try:
@@ -382,7 +398,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     try:
         if config.headless:
-            run_headless(model, source, on_frame=server.on_frame, stop=server.stop)
+            run_headless(
+                model, source, shell=shell, on_frame=server.on_frame, stop=server.stop
+            )
         else:
             run(
                 model,
@@ -392,6 +410,7 @@ def main(argv: list[str] | None = None) -> int:
                 cameras=cameras,
                 cameras_mirror=config.cameras_mirror,
                 people=people,
+                shell=shell,
                 on_frame=server.on_frame,
                 stop=server.stop,
             )

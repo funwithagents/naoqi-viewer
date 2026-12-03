@@ -59,3 +59,22 @@ def test_the_meshes_render_and_differ_from_the_placeholder():
     assert aldebaran.std() > 10  # not blank
     changed = np.abs(aldebaran.astype(int) - placeholder.astype(int)).sum(axis=2) > 30
     assert changed.mean() > 0.02
+
+
+def test_the_robot_colour_paints_the_real_atlas():
+    require_meshes()
+    model = load_world(variant="aldebaran")
+    painter = meshes.ShellPainter.find(model)
+    assert painter is not None, "the atlas's coloured-part swatch was not found"
+    red = np.array(meshes.SHELL_RGB["red"])
+
+    def near_red(image: np.ndarray) -> float:
+        return float((np.abs(image.astype(int) - red).sum(axis=2) < 90).mean())
+
+    painter.paint("blue")
+    blue = render(model)
+    painter.paint("red")
+    painted = render(model)
+    # The coloured parts (head, chest, shoulders, feet) cover a fair part of the robot.
+    assert near_red(blue) < 0.002
+    assert near_red(painted) > 0.01

@@ -26,28 +26,32 @@ The window: it poses the model from a [pose source](source.md) and draws it, wit
 
 ### Loop
 
-`run(model, source, *, ghost=False, attribution=None, cameras=None, cameras_mirror=True, people=None, on_frame=None, stop=None)` runs until the window closes or `stop` (a `threading.Event`) is set:
+`run(model, source, *, ghost=False, attribution=None, cameras=None, cameras_mirror=True, people=None, shell=None, on_frame=None, stop=None)` runs until the window closes or `stop` (a `threading.Event`) is set:
 
-1. `sample = source.latest()`; if its `seq` is new, `PoseWriter.apply` writes it into `data` (which runs `mj_kinematics` and `mj_camlight`).
+1. `sample = source.latest()`; if its `seq` is new, `PoseWriter.apply` writes it into `data` (which runs `mj_kinematics` and `mj_camlight`). With a `shell` painter, the shell colour follows `source.info` (Shell colour, below).
 2. Update the ghost, the overlay, with a `cameras` source the camera pictures and, with a `people` source, the people markers (below).
 3. Call `on_frame(model, data, sample)` if given, where `sample` is the sample the model is posed with (`None` before the first). The viewer process ([api.md](api.md)) uses this hook to serve camera renders between frames, on the thread that owns the window.
 4. `handle.sync()`, then sleep to the next 1/60 s tick (ticks on a fixed schedule, as in [source.md](source.md)).
 
-Steps 1 and 2 live in a `ViewerState` class (posing, overlay texts, ghost geoms, camera pictures, people markers, key handling) that works without a window: the fast tests drive it offscreen with a fake `PoseSource` and an `MjvScene`. `run` only wires it to `launch_passive`, and is tested in the live tier.
+Steps 1 and 2 live in a `ViewerState` class (posing, shell colour, overlay texts, ghost geoms, camera pictures, people markers, key handling) that works without a window: the fast tests drive it offscreen with a fake `PoseSource` and an `MjvScene`. `run` only wires it to `launch_passive`, and is tested in the live tier.
 
 `mj_step` is never called: the pose comes only from the source.
 
 ### Headless loop
 
-`run_headless(model, source, *, on_frame=None, stop=None)` is the loop of a headless viewer ([api.md](api.md), Headless). It runs until `stop` is set, which is the only way out because there is no window. Each tick it calls `ViewerState.update()` (step 1), then `on_frame` (step 3), then sleeps to the next 1/60 s tick (step 4, without `sync`). There is no overlay and no ghost (step 2), and no key handling. Everything else is shared with `run` through `ViewerState`, so a pose reaches a camera frame the same way in both loops.
+`run_headless(model, source, *, shell=None, on_frame=None, stop=None)` is the loop of a headless viewer ([api.md](api.md), Headless). It runs until `stop` is set, which is the only way out because there is no window. Each tick it calls `ViewerState.update()` (step 1), then `on_frame` (step 3), then sleeps to the next 1/60 s tick (step 4, without `sync`). There is no overlay and no ghost (step 2), and no key handling. Everything else is shared with `run` through `ViewerState`, so a pose reaches a camera frame the same way in both loops.
 
 `viewer.py` imports `mujoco.viewer` (and through it GLFW) inside `run` only, so a headless viewer process never loads the window stack.
 
 ### Status overlay (top-left)
 
-- Lines: target and URL (`naoqi-sim tcp://127.0.0.1:9559`), NAOqi version, update rate (`source.rate()`, Hz), and data age in ms. Before the first connection (`source.info` is `None`) the first line reads `connecting tcp://…`. With the camera display on, two more lines, `top camera` and `bottom camera`, give each image's age (`NO IMAGE`, an age in ms, or `STALE`; [cameras.md](cameras.md)). With the people display on, one more, `people: 2 (1 visible)`, `people: none`, `NO DATA` or `STALE` ([people.md](people.md)).
+- Lines: target and URL (`naoqi-sim tcp://127.0.0.1:9559`), NAOqi version, the robot (`robot NAO V5 · RedP185C`: `TargetInfo.robot` and the colour the robot names, either left out when unknown, `unknown` when both are; [source.md](source.md)), update rate (`source.rate()`, Hz), and data age in ms. Before the first connection (`source.info` is `None`) the first line reads `connecting tcp://…`. With the camera display on, two more lines, `top camera` and `bottom camera`, give each image's age (`NO IMAGE`, an age in ms, or `STALE`; [cameras.md](cameras.md)). With the people display on, one more, `people: 2 (1 visible)`, `people: none`, `NO DATA` or `STALE` ([people.md](people.md)).
 - When the data age passes 500 ms, or before the first sample, the data-age line reads `STALE` (or `NO DATA`). The robot stays in its last pose.
 - Shown with `handle.set_texts`, which takes plain text with no per-line color, so the `STALE` text is the stale marker. `F9` toggles the overlay.
+
+### Shell colour (`shell` given)
+
+With the Aldebaran meshes loaded, the viewer process hands both loops a `ShellPainter` ([meshes.md](meshes.md)), already painted `light-grey`. Each tick `ViewerState.update()` works out `shell_color(info.robot_color, info.robot_version)` (`light-grey` while `source.info` is `None`) and paints it when it differs from the last one, which happens on the first connection and on a reconnection to another robot. The window then uploads the painted textures again with `handle.update_texture`, outside `handle.lock()` (it waits for the render thread, which needs that lock), as it does with the camera pictures. The headless loop only paints: its offscreen renderers notice the painter's `version` ([api.md](api.md)). Without a painter (placeholder visuals) nothing is coloured. The fast tests drive it through `ViewerState` with a fake source whose `info` changes.
 
 ### Ghost (`ghost=True`)
 
