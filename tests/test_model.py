@@ -469,12 +469,17 @@ def test_the_zones_stay_with_aldebarans_meshes(
     assert mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "pad_Head_Front") == -1
 
 
-def test_head_cameras_see_no_touch_zone_or_part(world: mujoco.MjModel):
+def test_head_cameras_see_none_of_the_heads_touch_zones_or_parts(world: mujoco.MjModel):
+    # The head's own sensors sit above the cameras and must stay out of their view. A hand's
+    # can be seen, as the real hand is (the arms point forward at the zero pose).
     data = mujoco.MjData(world)
     PoseWriter(world).apply(data, _standing({}))
-    zones = set(_touch_zone_ids(world).values())
-    parts = {world.geom(name.replace("touch_", "pad_")).id for name in TOUCH_ZONES}
-    touch = zones | parts
+    head = world.body("Head").id
+    names = [name for name in TOUCH_ZONES if world.geom(name).bodyid[0] == head]
+    assert len(names) == 3
+    touch = {world.geom(n).id for n in names} | {
+        world.geom(n.replace("touch_", "pad_")).id for n in names
+    }
     with_zones = np.array([1, 1, 1, 0, 1, 0], dtype=np.uint8)
     geom_id = np.zeros(1, dtype=np.int32)
     for camera in ("CameraTop", "CameraBottom"):

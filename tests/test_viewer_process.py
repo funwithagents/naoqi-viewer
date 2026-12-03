@@ -295,8 +295,8 @@ def test_offscreen_frames_show_the_shell_once_painted(world: mujoco.MjModel):
     # A painter over the whole floor texture stands in for the atlas: what is tested is that
     # the renderers upload it again after a paint, as the window does.
     checker = mujoco.mj_name2id(world, mujoco.mjtObj.mjOBJ_TEXTURE, "checker")
-    rows, columns = np.indices((world.tex_height[checker], world.tex_width[checker]))
-    painter = ShellPainter(world, {checker: (rows.ravel(), columns.ravel())})
+    whole = np.ones((world.tex_height[checker], world.tex_width[checker]), dtype=bool)
+    painter = ShellPainter(world, {checker: (whole, ~whole)})
     data = mujoco.MjData(world)
     PoseWriter(world).apply(data, NaoPose({}, (0.0, 0.0, 0.3332), (1.0, 0.0, 0.0, 0.0)))
     renderer = OffscreenRenderer(painter)

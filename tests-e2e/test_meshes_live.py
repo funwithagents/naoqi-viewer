@@ -12,7 +12,7 @@ import pytest
 from support import require_meshes
 
 from naoqi_viewer import meshes
-from naoqi_viewer.model import NaoPose, PoseWriter, load_world
+from naoqi_viewer.model import TOUCH_ZONES, NaoPose, PoseWriter, load_world
 
 STANDING = NaoPose(
     angles={"LShoulderPitch": 1.4, "RShoulderPitch": 1.4, "LHand": 0.5, "RHand": 0.5},
@@ -78,3 +78,23 @@ def test_the_robot_colour_paints_the_real_atlas():
     # The coloured parts (head, chest, shoulders, feet) cover a fair part of the robot.
     assert near_red(blue) < 0.002
     assert near_red(painted) > 0.01
+
+
+def test_every_touch_zone_sits_on_its_mesh():
+    require_meshes()
+    model = load_world(variant="aldebaran")
+    data = mujoco.MjData(model)
+    mujoco.mj_kinematics(model, data)
+    visuals = np.array([0, 1, 0, 0, 0, 0], dtype=np.uint8)
+    hit = np.zeros(1, dtype=np.int32)
+    for name in TOUCH_ZONES:
+        zone = model.geom(name).id
+        rotation = data.geom_xmat[zone].reshape(3, 3)
+        box = model.geom_type[zone] == mujoco.mjtGeom.mjGEOM_BOX
+        normal = rotation[:, 0] if box else rotation[:, 2]
+        start = data.geom_xpos[zone] + 0.05 * normal
+        distance = mujoco.mj_ray(model, data, start, -normal, visuals, 1, -1, hit)
+        assert hit[0] >= 0 and model.geom_bodyid[hit[0]] == model.geom_bodyid[zone], (
+            name
+        )
+        assert abs(distance - 0.05) < 0.001, (name, distance)

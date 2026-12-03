@@ -50,18 +50,21 @@
   <asset>
     <material name="nao_white" rgba="0.93 0.93 0.91 1" specular="0.4" shininess="0.6"/>
     <material name="nao_grey" rgba="0.33 0.34 0.36 1" specular="0.3" shininess="0.4"/>
-    <material name="nao_accent" rgba="0.95 0.52 0.12 1" specular="0.4" shininess="0.6"/>
-    <material name="nao_eye" rgba="0.05 0.06 0.08 1" specular="0.8" shininess="0.9"/>
+    <material name="nao_dark" rgba="0.12 0.13 0.14 1" specular="0.6" shininess="0.8"/>
+    <material name="nao_eye" rgba="0.59 0.6 0.61 1" specular="0.8" shininess="0.9"/>
   </asset>
 
   <worldbody>
     <body name="torso" pos="0 0 0.3332" childclass="nao">
       <freejoint name="root"/>
       <inertial pos="-0.00413 0 0.04342" mass="1.04956" fullinertia="0.00308361 0.0028835 0.0015924 1.43116e-05 -3.30211e-05 -2.70793e-05"/>
-      <geom class="nao_visual" name="torso_shell" type="ellipsoid" pos="-0.008 0 0.04" size="0.055 0.072 0.09"/>
-      <geom class="nao_visual" name="pelvis" type="ellipsoid" pos="-0.008 0 -0.06" size="0.045 0.062 0.03" material="nao_grey"/>
-      <geom class="nao_visual" name="pad_ChestBoard_Button" type="cylinder" pos="0.04341 0 0.072" zaxis="0.974 0 0.2264" size="0.013 0.003" material="nao_grey"/>
-      <geom class="nao_touch" name="touch_ChestBoard_Button" type="cylinder" pos="0.04341 0 0.072" zaxis="0.974 0 0.2264" size="0.01625 0.0054"/>
+      <geom class="nao_visual" name="chest" type="ellipsoid" pos="-0.004 0 0.055" size="0.053 0.076 0.07"/>
+      <geom class="nao_visual" name="belly" type="ellipsoid" pos="-0.006 0 -0.01" size="0.044 0.056 0.045"/>
+      <geom class="nao_visual" name="battery" type="ellipsoid" pos="-0.028 0 0.03" size="0.03 0.05 0.068"/>
+      <geom class="nao_visual" name="waist" type="ellipsoid" pos="-0.006 0 -0.045" size="0.043 0.055 0.014" material="nao_grey"/>
+      <geom class="nao_visual" name="hips" type="ellipsoid" pos="-0.008 0 -0.07" size="0.044 0.066 0.024"/>
+      <geom class="nao_visual" name="pad_ChestBoard_Button" type="cylinder" pos="0.05 0.0016 0.0552" quat="0.7077 -0.0052 0.7065 0.0052" size="0.013 0.003" material="nao_grey"/>
+      <geom class="nao_touch" name="touch_ChestBoard_Button" type="cylinder" pos="0.049 0.0016 0.0552" quat="0.7077 -0.0052 0.7065 0.0052" size="0.01625 0.0054"/>
       <geom class="nao_collision" type="box" pos="-0.008 0 0.04" size="0.045 0.065 0.08"/>
       <site name="imu" pos="-0.008 0.00606 0.027" class="nao_sensor"/>
       <body name="Neck" pos="0 0 0.1265">
@@ -71,17 +74,21 @@
         <body name="Head" pos="0 0 0">
           <joint name="HeadPitch" class="nao_joint" axis="0 1 0" range="-0.671952 0.514872"/>
           <inertial pos="-0.00112 0 0.05258" mass="0.60533" fullinertia="0.000957766 0.000816836 0.000984976 8.78814e-06 5.33702e-06 -2.99579e-05"/>
-          <geom class="nao_visual" name="head_shell" type="ellipsoid" pos="-0.006 0 0.058" size="0.057 0.066 0.062"/>
-          <geom class="nao_visual" name="eye_left" type="cylinder" pos="0.046 0.029 0.046" zaxis="1 0 0" size="0.012 0.004" material="nao_eye"/>
-          <geom class="nao_visual" name="eye_right" type="cylinder" pos="0.046 -0.029 0.046" zaxis="1 0 0" size="0.012 0.004" material="nao_eye"/>
-          <geom class="nao_visual" name="ear_left" type="cylinder" pos="-0.008 0.064 0.05" zaxis="0 1 0" size="0.03 0.006" material="nao_accent"/>
-          <geom class="nao_visual" name="ear_right" type="cylinder" pos="-0.008 -0.064 0.05" zaxis="0 1 0" size="0.03 0.006" material="nao_accent"/>
-          <geom class="nao_visual" name="pad_Head_Front" type="ellipsoid" pos="0.022 0 0.112" zaxis="0.5229 0 0.8524" size="0.011 0.026 0.003" material="nao_grey"/>
-          <geom class="nao_touch" name="touch_Head_Front" type="ellipsoid" pos="0.022 0 0.112" zaxis="0.5229 0 0.8524" size="0.01375 0.0325 0.0054"/>
-          <geom class="nao_visual" name="pad_Head_Middle" type="ellipsoid" pos="-0.004 0 0.12" zaxis="0.03816 0 0.9993" size="0.011 0.026 0.003" material="nao_grey"/>
-          <geom class="nao_touch" name="touch_Head_Middle" type="ellipsoid" pos="-0.004 0 0.12" zaxis="0.03816 0 0.9993" size="0.01375 0.0325 0.0054"/>
-          <geom class="nao_visual" name="pad_Head_Rear" type="ellipsoid" pos="-0.03 0 0.1142" zaxis="-0.4507 0 0.8927" size="0.011 0.026 0.003" material="nao_grey"/>
-          <geom class="nao_touch" name="touch_Head_Rear" type="ellipsoid" pos="-0.03 0 0.1142" zaxis="-0.4507 0 0.8927" size="0.01375 0.0325 0.0054"/>
+          <geom class="nao_visual" name="head_shell" type="ellipsoid" pos="-0.006 0 0.058" size="0.057 0.068 0.062"/>
+          <geom class="nao_visual" name="eye_left" type="cylinder" pos="0.0452 0.0294 0.0458" zaxis="0.91 0.369 -0.183" size="0.013 0.002" material="nao_dark"/>
+          <geom class="nao_visual" name="eye_left_led" type="cylinder" pos="0.0467 0.03 0.0455" zaxis="0.91 0.369 -0.183" size="0.008 0.002" material="nao_eye"/>
+          <geom class="nao_visual" name="eye_right" type="cylinder" pos="0.0452 -0.0294 0.0458" zaxis="0.91 -0.369 -0.183" size="0.013 0.002" material="nao_dark"/>
+          <geom class="nao_visual" name="eye_right_led" type="cylinder" pos="0.0467 -0.03 0.0455" zaxis="0.91 -0.369 -0.183" size="0.008 0.002" material="nao_eye"/>
+          <geom class="nao_visual" name="ear_left" type="cylinder" pos="-0.008 0.0665 0.05" zaxis="0 1 0" size="0.031 0.004" material="nao_grey"/>
+          <geom class="nao_visual" name="ear_left_speaker" type="cylinder" pos="-0.008 0.0705 0.05" zaxis="0 1 0" size="0.018 0.002" material="nao_dark"/>
+          <geom class="nao_visual" name="ear_right" type="cylinder" pos="-0.008 -0.0665 0.05" zaxis="0 1 0" size="0.031 0.004" material="nao_grey"/>
+          <geom class="nao_visual" name="ear_right_speaker" type="cylinder" pos="-0.008 -0.0705 0.05" zaxis="0 1 0" size="0.018 0.002" material="nao_dark"/>
+          <geom class="nao_visual" name="pad_Head_Front" type="ellipsoid" pos="0.0329 0 0.1047" quat="0.9245 0 0.3813 0" size="0.011 0.026 0.003" material="nao_grey"/>
+          <geom class="nao_touch" name="touch_Head_Front" type="ellipsoid" pos="0.0322 0 0.104" quat="0.9245 0 0.3813 0" size="0.01375 0.0325 0.0054"/>
+          <geom class="nao_visual" name="pad_Head_Middle" type="ellipsoid" pos="0.0011 0 0.1205" quat="0.9977 0 0.0678 0" size="0.011 0.026 0.003" material="nao_grey"/>
+          <geom class="nao_touch" name="touch_Head_Middle" type="ellipsoid" pos="0.001 0 0.1195" quat="0.9977 0 0.0678 0" size="0.01375 0.0325 0.0054"/>
+          <geom class="nao_visual" name="pad_Head_Rear" type="ellipsoid" pos="-0.0287 0 0.116" quat="0.9765 0 -0.2156 0" size="0.011 0.026 0.003" material="nao_grey"/>
+          <geom class="nao_touch" name="touch_Head_Rear" type="ellipsoid" pos="-0.0283 0 0.1151" quat="0.9765 0 -0.2156 0" size="0.01375 0.0325 0.0054"/>
           <geom class="nao_collision" type="capsule" fromto="-0.005 0 0.035 -0.005 0 0.075" size="0.058"/>
           <site name="Head" class="nao_effector"/>
           <camera name="CameraTop" pos="0.05871 0 0.06364" quat="0.505208 0.494737 -0.494737 -0.505208" fovy="47.64"/>
@@ -95,7 +102,7 @@
         <body name="LBicep" pos="0 0 0">
           <joint name="LShoulderRoll" class="nao_joint" axis="0 0 1" range="-0.314159 1.32645"/>
           <inertial pos="0.02455 0.00563 0.0033" mass="0.15777" fullinertia="8.7181e-05 0.000274712 0.000241812 -2.53381e-05 -1.4213e-05 4.71439e-07"/>
-          <geom class="nao_visual" type="capsule" fromto="0.015 0.002 0 0.088 0.013 0" size="0.026"/>
+          <geom class="nao_visual" type="capsule" fromto="0.015 0.002 0 0.088 0.013 0" size="0.028"/>
           <geom class="nao_collision" type="capsule" fromto="0.01 0 0 0.09 0.013 0" size="0.025"/>
           <body name="LElbow" pos="0.105 0.015 0">
             <joint name="LElbowYaw" class="nao_joint" axis="1 0 0" range="-2.08567 2.08567"/>
@@ -104,18 +111,19 @@
             <body name="LForeArm" pos="0 0 0">
               <joint name="LElbowRoll" class="nao_joint" axis="0 0 1" range="-1.54462 -0.0349066"/>
               <inertial pos="0.02556 0.00281 0.00076" mass="0.07761" fullinertia="2.46746e-05 3.83837e-05 3.59708e-05 3.23152e-06 1.58221e-06 1.39194e-07"/>
-              <geom class="nao_visual" type="capsule" fromto="0.008 0 0 0.048 0 0" size="0.024"/>
+              <geom class="nao_visual" type="capsule" fromto="0.008 0 0 0.048 0 0" size="0.025"/>
               <geom class="nao_collision" type="capsule" fromto="0 0 0 0.05 0 0" size="0.023"/>
               <body name="l_wrist" pos="0.05595 0 0">
                 <joint name="LWristYaw" class="nao_joint" axis="1 0 0" range="-1.82387 1.82387"/>
                 <inertial pos="0.03434 -0.00088 0.00308" mass="0.18533" fullinertia="6.86477e-05 0.000135756 0.000133228 1.15465e-07 -2.87254e-06 2.67539e-06"/>
-                <geom class="nao_visual" type="ellipsoid" pos="0.036 0 -0.006" size="0.03 0.021 0.022" material="nao_grey"/>
-                <geom class="nao_visual" name="pad_LHand_Left" type="ellipsoid" pos="0.04 0.013 0.01103" zaxis="0.09638 0.6393 0.7629" size="0.012 0.005 0.002" material="nao_white"/>
-                <geom class="nao_touch" name="touch_LHand_Left" type="ellipsoid" pos="0.04 0.013 0.01103" zaxis="0.09638 0.6393 0.7629" size="0.015 0.00625 0.0036"/>
-                <geom class="nao_visual" name="pad_LHand_Back" type="ellipsoid" pos="0.04 0 0.0158" zaxis="0.09818 0 0.9952" size="0.012 0.005 0.002" material="nao_white"/>
-                <geom class="nao_touch" name="touch_LHand_Back" type="ellipsoid" pos="0.04 0 0.0158" zaxis="0.09818 0 0.9952" size="0.015 0.00625 0.0036"/>
-                <geom class="nao_visual" name="pad_LHand_Right" type="ellipsoid" pos="0.04 -0.013 0.01103" zaxis="0.09638 -0.6393 0.7629" size="0.012 0.005 0.002" material="nao_white"/>
-                <geom class="nao_touch" name="touch_LHand_Right" type="ellipsoid" pos="0.04 -0.013 0.01103" zaxis="0.09638 -0.6393 0.7629" size="0.015 0.00625 0.0036"/>
+                <geom class="nao_visual" type="ellipsoid" pos="0.036 0 -0.004" size="0.034 0.026 0.024"/>
+                <geom class="nao_visual" type="ellipsoid" pos="0.04 0 -0.012" size="0.03 0.022 0.016" material="nao_grey"/>
+                <geom class="nao_visual" name="pad_LHand_Left" type="ellipsoid" pos="0.0319 0.0256 0.0033" quat="0.8157 -0.5765 -0.0339 0.0339" size="0.012 0.005 0.002" material="nao_grey"/>
+                <geom class="nao_touch" name="touch_LHand_Left" type="ellipsoid" pos="0.032 0.0247 0.003" quat="0.8157 -0.5765 -0.0339 0.0339" size="0.015 0.00625 0.0036"/>
+                <geom class="nao_visual" name="pad_LHand_Back" type="ellipsoid" pos="0.038 0 0.021" quat="0.9998 0 0.0217 0" size="0.012 0.005 0.002" material="nao_grey"/>
+                <geom class="nao_touch" name="touch_LHand_Back" type="ellipsoid" pos="0.038 0 0.02" quat="0.9998 0 0.0217 0" size="0.015 0.00625 0.0036"/>
+                <geom class="nao_visual" name="pad_LHand_Right" type="ellipsoid" pos="0.035 -0.0256 0.0039" quat="0.8231 0.5678 -0.0084 -0.0084" size="0.012 0.005 0.002" material="nao_grey"/>
+                <geom class="nao_touch" name="touch_LHand_Right" type="ellipsoid" pos="0.035 -0.0247 0.0035" quat="0.8231 0.5678 -0.0084 -0.0084" size="0.015 0.00625 0.0036"/>
                 <geom class="nao_collision" type="box" pos="0.04 0 -0.005" size="0.035 0.022 0.022"/>
                 <site name="LArm" pos="0.05775 0 -0.01231" class="nao_effector"/>
                 <body name="l_gripper" pos="0.05775 0 -0.01231">
@@ -177,14 +185,14 @@
           <body name="LThigh" pos="0 0 0">
             <joint name="LHipPitch" class="nao_joint" axis="0 1 0" range="-1.53589 0.48398"/>
             <inertial pos="0.00138 0.00221 -0.05373" mass="0.38968" fullinertia="0.000509844 0.000465358 0.000301098 2.11296e-06 5.64129e-05 -7.91029e-06"/>
-            <geom class="nao_visual" type="capsule" fromto="0 0 -0.012 0 0 -0.085" size="0.034"/>
+            <geom class="nao_visual" type="ellipsoid" pos="0.004 0 -0.052" size="0.04 0.039 0.066"/>
             <geom class="nao_collision" type="capsule" fromto="0 0 -0.01 0 0 -0.09" size="0.035"/>
             <body name="LTibia" pos="0 0 -0.1">
               <joint name="LKneePitch" class="nao_joint" axis="0 1 0" range="-0.0923279 2.11255"/>
               <inertial pos="0.00453 0.00225 -0.04936" mass="0.30142" fullinertia="0.000446171 0.000388084 0.000185516 3.70584e-06 -3.09008e-05 6.01953e-06"/>
               <geom class="nao_visual" type="sphere" size="0.024" material="nao_grey"/>
-              <geom class="nao_visual" type="capsule" fromto="0 0 -0.02 0 0 -0.095" size="0.025" material="nao_grey"/>
-              <geom class="nao_visual" type="ellipsoid" pos="0.014 0 -0.052" size="0.024 0.03 0.05"/>
+              <geom class="nao_visual" type="capsule" fromto="0 0 -0.02 0 0 -0.095" size="0.024" material="nao_grey"/>
+              <geom class="nao_visual" type="ellipsoid" pos="0.008 0 -0.05" size="0.034 0.036 0.062"/>
               <geom class="nao_collision" type="capsule" fromto="0 0 -0.01 0 0 -0.09" size="0.03"/>
               <body name="LAnklePitch" pos="0 0 -0.1029">
                 <joint name="LAnklePitch" class="nao_joint" axis="0 1 0" range="-1.18944 0.922581"/>
@@ -193,13 +201,13 @@
                 <body name="l_ankle" pos="0 0 0">
                   <joint name="LAnkleRoll" class="nao_joint" axis="1 0 0" range="-0.397761 0.768992"/>
                   <inertial pos="0.02542 0.0033 -0.03239" mass="0.17184" fullinertia="8.72911e-05 0.000353024 0.000412846 8.71925e-06 -2.10563e-06 3.73459e-07"/>
-                  <geom class="nao_visual" type="ellipsoid" pos="0.012 0 -0.022" size="0.055 0.036 0.02"/>
-                  <geom class="nao_visual" type="box" pos="0.025 0 -0.034" size="0.078 0.044 0.009"/>
-                  <geom class="nao_visual" type="box" pos="0.025 0 -0.0435" size="0.078 0.044 0.0016" material="nao_grey"/>
-                  <geom class="nao_visual" name="pad_LFoot_Bumper_Left" type="box" pos="0.104 0.022 -0.032" size="0.002 0.02 0.007" material="nao_grey"/>
-                  <geom class="nao_touch" name="touch_LFoot_Bumper_Left" type="box" pos="0.104 0.022 -0.032" size="0.003 0.022 0.00875"/>
-                  <geom class="nao_visual" name="pad_LFoot_Bumper_Right" type="box" pos="0.104 -0.022 -0.032" size="0.002 0.02 0.007" material="nao_grey"/>
-                  <geom class="nao_touch" name="touch_LFoot_Bumper_Right" type="box" pos="0.104 -0.022 -0.032" size="0.003 0.022 0.00875"/>
+                  <geom class="nao_visual" type="ellipsoid" pos="0.01 0 -0.018" size="0.05 0.036 0.024"/>
+                  <geom class="nao_visual" type="ellipsoid" pos="0.02 0 -0.029" size="0.08 0.047 0.016"/>
+                  <geom class="nao_visual" type="ellipsoid" pos="0.022 0 -0.0425" size="0.084 0.048 0.0028" material="nao_grey"/>
+                  <geom class="nao_visual" name="pad_LFoot_Bumper_Left" type="box" pos="0.0864 0.0193 -0.0353" quat="0.9397 0 0 0.342" size="0.0015 0.01 0.007" material="nao_grey"/>
+                  <geom class="nao_touch" name="touch_LFoot_Bumper_Left" type="box" pos="0.086 0.019 -0.0353" quat="0.9397 0 0 0.342" size="0.003 0.0115 0.0085"/>
+                  <geom class="nao_visual" name="pad_LFoot_Bumper_Right" type="box" pos="0.09 -0.0143 -0.0353" quat="0.9651 0 0 -0.262" size="0.0015 0.01 0.007" material="nao_grey"/>
+                  <geom class="nao_touch" name="touch_LFoot_Bumper_Right" type="box" pos="0.0896 -0.014 -0.0353" quat="0.9651 0 0 -0.262" size="0.003 0.0115 0.0085"/>
                   <geom class="nao_collision" type="box" pos="0.025 0 -0.035" size="0.08 0.045 0.01"/>
                   <site name="LFsrFL" pos="0.07025 0.0299 -0.04511" class="nao_fsr"/>
                   <site name="LFsrFR" pos="0.07025 -0.0231 -0.04511" class="nao_fsr"/>
@@ -222,14 +230,14 @@
           <body name="RThigh" pos="0 0 0">
             <joint name="RHipPitch" class="nao_joint" axis="0 1 0" range="-1.53589 0.48398"/>
             <inertial pos="0.00138 -0.00221 -0.05373" mass="0.38968" fullinertia="0.000510607 0.0004665 0.000301333 -2.02799e-06 5.69893e-05 7.09563e-06"/>
-            <geom class="nao_visual" type="capsule" fromto="0 0 -0.012 0 0 -0.085" size="0.034"/>
+            <geom class="nao_visual" type="ellipsoid" pos="0.004 0 -0.052" size="0.04 0.039 0.066"/>
             <geom class="nao_collision" type="capsule" fromto="0 0 -0.01 0 0 -0.09" size="0.035"/>
             <body name="RTibia" pos="0 0 -0.1">
               <joint name="RKneePitch" class="nao_joint" axis="0 1 0" range="-0.0923279 2.11255"/>
               <inertial pos="0.00453 -0.00225 -0.04936" mass="0.30142" fullinertia="0.000446921 0.000387711 0.000183741 -3.96872e-06 -3.94009e-05 -5.00034e-06"/>
               <geom class="nao_visual" type="sphere" size="0.024" material="nao_grey"/>
-              <geom class="nao_visual" type="capsule" fromto="0 0 -0.02 0 0 -0.095" size="0.025" material="nao_grey"/>
-              <geom class="nao_visual" type="ellipsoid" pos="0.014 0 -0.052" size="0.024 0.03 0.05"/>
+              <geom class="nao_visual" type="capsule" fromto="0 0 -0.02 0 0 -0.095" size="0.024" material="nao_grey"/>
+              <geom class="nao_visual" type="ellipsoid" pos="0.008 0 -0.05" size="0.034 0.036 0.062"/>
               <geom class="nao_collision" type="capsule" fromto="0 0 -0.01 0 0 -0.09" size="0.03"/>
               <body name="RAnklePitch" pos="0 0 -0.1029">
                 <joint name="RAnklePitch" class="nao_joint" axis="0 1 0" range="-1.1863 0.932006"/>
@@ -238,13 +246,13 @@
                 <body name="r_ankle" pos="0 0 0">
                   <joint name="RAnkleRoll" class="nao_joint" axis="1 0 0" range="-0.768992 0.397761"/>
                   <inertial pos="0.02542 -0.0033 -0.03239" mass="0.17184" fullinertia="8.71513e-05 0.000352156 0.000412125 -8.53992e-06 -2.35184e-06 -4.81708e-07"/>
-                  <geom class="nao_visual" type="ellipsoid" pos="0.012 0 -0.022" size="0.055 0.036 0.02"/>
-                  <geom class="nao_visual" type="box" pos="0.025 0 -0.034" size="0.078 0.044 0.009"/>
-                  <geom class="nao_visual" type="box" pos="0.025 0 -0.0435" size="0.078 0.044 0.0016" material="nao_grey"/>
-                  <geom class="nao_visual" name="pad_RFoot_Bumper_Left" type="box" pos="0.104 0.022 -0.032" size="0.002 0.02 0.007" material="nao_grey"/>
-                  <geom class="nao_touch" name="touch_RFoot_Bumper_Left" type="box" pos="0.104 0.022 -0.032" size="0.003 0.022 0.00875"/>
-                  <geom class="nao_visual" name="pad_RFoot_Bumper_Right" type="box" pos="0.104 -0.022 -0.032" size="0.002 0.02 0.007" material="nao_grey"/>
-                  <geom class="nao_touch" name="touch_RFoot_Bumper_Right" type="box" pos="0.104 -0.022 -0.032" size="0.003 0.022 0.00875"/>
+                  <geom class="nao_visual" type="ellipsoid" pos="0.01 0 -0.018" size="0.05 0.036 0.024"/>
+                  <geom class="nao_visual" type="ellipsoid" pos="0.02 0 -0.029" size="0.08 0.047 0.016"/>
+                  <geom class="nao_visual" type="ellipsoid" pos="0.022 0 -0.0425" size="0.084 0.048 0.0028" material="nao_grey"/>
+                  <geom class="nao_visual" name="pad_RFoot_Bumper_Left" type="box" pos="0.09 0.0143 -0.0353" quat="0.9651 0 0 0.262" size="0.0015 0.01 0.007" material="nao_grey"/>
+                  <geom class="nao_touch" name="touch_RFoot_Bumper_Left" type="box" pos="0.0896 0.014 -0.0353" quat="0.9651 0 0 0.262" size="0.003 0.0115 0.0085"/>
+                  <geom class="nao_visual" name="pad_RFoot_Bumper_Right" type="box" pos="0.0864 -0.0193 -0.0353" quat="0.9397 0 0 -0.342" size="0.0015 0.01 0.007" material="nao_grey"/>
+                  <geom class="nao_touch" name="touch_RFoot_Bumper_Right" type="box" pos="0.086 -0.019 -0.0353" quat="0.9397 0 0 -0.342" size="0.003 0.0115 0.0085"/>
                   <geom class="nao_collision" type="box" pos="0.025 0 -0.035" size="0.08 0.045 0.01"/>
                   <site name="RFsrFL" pos="0.07025 0.0231 -0.04511" class="nao_fsr"/>
                   <site name="RFsrFR" pos="0.07025 -0.0299 -0.04511" class="nao_fsr"/>
@@ -264,7 +272,7 @@
         <body name="RBicep" pos="0 0 0">
           <joint name="RShoulderRoll" class="nao_joint" axis="0 0 1" range="-1.32645 0.314159"/>
           <inertial pos="0.02455 -0.00563 0.0033" mass="0.15777" fullinertia="0.000103401 0.00027077 0.000254529 5.48849e-05 -1.32643e-05 9.16707e-06"/>
-          <geom class="nao_visual" type="capsule" fromto="0.015 -0.002 0 0.088 -0.013 0" size="0.026"/>
+          <geom class="nao_visual" type="capsule" fromto="0.015 -0.002 0 0.088 -0.013 0" size="0.028"/>
           <geom class="nao_collision" type="capsule" fromto="0.01 0 0 0.09 -0.013 0" size="0.025"/>
           <body name="RElbow" pos="0.105 -0.015 0">
             <joint name="RElbowYaw" class="nao_joint" axis="1 0 0" range="-2.08567 2.08567"/>
@@ -273,18 +281,19 @@
             <body name="RForeArm" pos="0 0 0">
               <joint name="RElbowRoll" class="nao_joint" axis="0 0 1" range="0.0349066 1.54462"/>
               <inertial pos="0.02556 -0.00281 0.00076" mass="0.07761" fullinertia="2.47331e-05 3.84719e-05 3.59319e-05 -3.2418e-06 9.06451e-07 -1.38804e-07"/>
-              <geom class="nao_visual" type="capsule" fromto="0.008 0 0 0.048 0 0" size="0.024"/>
+              <geom class="nao_visual" type="capsule" fromto="0.008 0 0 0.048 0 0" size="0.025"/>
               <geom class="nao_collision" type="capsule" fromto="0 0 0 0.05 0 0" size="0.023"/>
               <body name="r_wrist" pos="0.05595 0 0">
                 <joint name="RWristYaw" class="nao_joint" axis="1 0 0" range="-1.82387 1.82387"/>
                 <inertial pos="0.03434 0.00088 0.00308" mass="0.18533" fullinertia="6.86477e-05 0.000135756 0.000133228 1.13165e-05 -2.87254e-06 3.68003e-06"/>
-                <geom class="nao_visual" type="ellipsoid" pos="0.036 0 -0.006" size="0.03 0.021 0.022" material="nao_grey"/>
-                <geom class="nao_visual" name="pad_RHand_Left" type="ellipsoid" pos="0.04 0.013 0.01103" zaxis="0.09638 0.6393 0.7629" size="0.012 0.005 0.002" material="nao_white"/>
-                <geom class="nao_touch" name="touch_RHand_Left" type="ellipsoid" pos="0.04 0.013 0.01103" zaxis="0.09638 0.6393 0.7629" size="0.015 0.00625 0.0036"/>
-                <geom class="nao_visual" name="pad_RHand_Back" type="ellipsoid" pos="0.04 0 0.0158" zaxis="0.09818 0 0.9952" size="0.012 0.005 0.002" material="nao_white"/>
-                <geom class="nao_touch" name="touch_RHand_Back" type="ellipsoid" pos="0.04 0 0.0158" zaxis="0.09818 0 0.9952" size="0.015 0.00625 0.0036"/>
-                <geom class="nao_visual" name="pad_RHand_Right" type="ellipsoid" pos="0.04 -0.013 0.01103" zaxis="0.09638 -0.6393 0.7629" size="0.012 0.005 0.002" material="nao_white"/>
-                <geom class="nao_touch" name="touch_RHand_Right" type="ellipsoid" pos="0.04 -0.013 0.01103" zaxis="0.09638 -0.6393 0.7629" size="0.015 0.00625 0.0036"/>
+                <geom class="nao_visual" type="ellipsoid" pos="0.036 0 -0.004" size="0.034 0.026 0.024"/>
+                <geom class="nao_visual" type="ellipsoid" pos="0.04 0 -0.012" size="0.03 0.022 0.016" material="nao_grey"/>
+                <geom class="nao_visual" name="pad_RHand_Left" type="ellipsoid" pos="0.0319 0.0256 0.0033" quat="0.8157 -0.5765 -0.0339 0.0339" size="0.012 0.005 0.002" material="nao_grey"/>
+                <geom class="nao_touch" name="touch_RHand_Left" type="ellipsoid" pos="0.032 0.0247 0.003" quat="0.8157 -0.5765 -0.0339 0.0339" size="0.015 0.00625 0.0036"/>
+                <geom class="nao_visual" name="pad_RHand_Back" type="ellipsoid" pos="0.038 0 0.021" quat="0.9998 0 0.0217 0" size="0.012 0.005 0.002" material="nao_grey"/>
+                <geom class="nao_touch" name="touch_RHand_Back" type="ellipsoid" pos="0.038 0 0.02" quat="0.9998 0 0.0217 0" size="0.015 0.00625 0.0036"/>
+                <geom class="nao_visual" name="pad_RHand_Right" type="ellipsoid" pos="0.035 -0.0256 0.0039" quat="0.8231 0.5678 -0.0084 -0.0084" size="0.012 0.005 0.002" material="nao_grey"/>
+                <geom class="nao_touch" name="touch_RHand_Right" type="ellipsoid" pos="0.035 -0.0247 0.0035" quat="0.8231 0.5678 -0.0084 -0.0084" size="0.015 0.00625 0.0036"/>
                 <geom class="nao_collision" type="box" pos="0.04 0 -0.005" size="0.035 0.022 0.022"/>
                 <site name="RArm" pos="0.05775 0 -0.01231" class="nao_effector"/>
                 <body name="r_gripper" pos="0.05775 0 -0.01213">

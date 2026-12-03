@@ -107,7 +107,10 @@ def load_world(
     world.worldbody.add_frame().attach_body(robot.body("torso"), "", "")
     if props:
         _props.add_pool(world)
-    return world.compile()
+    compiled = world.compile()
+    if resolved == "aldebaran":
+        meshes.fit_touch_zones(compiled)
+    return compiled
 
 
 @dataclass(frozen=True)

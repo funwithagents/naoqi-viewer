@@ -31,7 +31,7 @@ env:
   MESA_WIN_URL: https://github.com/pal1000/mesa-dist-win/releases/download/26.2.3/mesa3d-26.2.3-release-msvc.7z
   MESA_WIN_SHA256: 3f3613adb43cfd0f2e665ce2400b130c275f0b3317cb3a05566320a3a67589ed
   # The naoqi-sim commit whose docker/ recipes build the live job's NAOqi; bumped on purpose.
-  NAOQI_SIM_REF: 8ca438d071e9332caf9a4c934b90358be6851f18
+  NAOQI_SIM_REF: b197367d9428de01fffbf4f110fdf7d344cdf6bd
 
 jobs:
   check:

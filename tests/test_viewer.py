@@ -207,7 +207,9 @@ def test_the_shell_colour_follows_the_robot(world: mujoco.MjModel):
     # A painter over the floor's checker texture stands in for the atlas (test_meshes.py
     # tests the painter on one); this tests when ViewerState paints.
     checker = mujoco.mj_name2id(world, mujoco.mjtObj.mjOBJ_TEXTURE, "checker")
-    painter = ShellPainter(world, {checker: (np.array([0]), np.array([0]))})
+    part = np.zeros((world.tex_height[checker], world.tex_width[checker]), dtype=bool)
+    part[0, 0] = True
+    painter = ShellPainter(world, {checker: (part, ~part)})
     source = FakeSource()
     state = ViewerState(world, source, shell=painter)
 
