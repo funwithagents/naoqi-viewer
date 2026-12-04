@@ -16,12 +16,15 @@ from naoqi_viewer.model import (
     JOINT_NAMES,
     PEPPER_JOINT_NAMES,
     ROBOTS,
+    TOUCH_MARGIN,
+    TOUCH_SENSORS,
     TOUCH_ZONES,
     NaoPose,
     PoseWriter,
     load_world,
     resolve_variant,
     robot_for_type,
+    touch_zone_at,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -733,3 +736,83 @@ def test_head_cameras_see_none_of_the_heads_touch_zones_or_parts(
                     world, data, cam.xpos, direction, with_zones, 1, -1, geom_id
                 )
                 assert geom_id[0] not in touch, (camera, u, v)
+
+
+def _in_body(data: mujoco.MjData, body: int, world_point: np.ndarray) -> np.ndarray:
+    """A world point in a body's frame, as MuJoCo's selection gives a clicked point."""
+    return data.xmat[body].reshape(3, 3).T @ (world_point - data.xpos[body])
+
+
+def _thin_axis(
+    model: mujoco.MjModel, data: mujoco.MjData, geom: int
+) -> tuple[np.ndarray, float]:
+    """The zone's thinnest axis in the world, and its half-size along it."""
+    size = model.geom_size[geom]
+    if model.geom_type[geom] == mujoco.mjtGeom.mjGEOM_CYLINDER:
+        axis, half = 2, size[1]
+    else:
+        axis = int(np.argmin(size))
+        half = size[axis]
+    return data.geom_xmat[geom].reshape(3, 3)[:, axis], float(half)
+
+
+@pytest.mark.parametrize(
+    "angles",
+    [
+        {},
+        {
+            "HeadYaw": 0.8,
+            "HeadPitch": -0.4,
+            "LShoulderPitch": -1.0,
+            "RElbowRoll": 1.2,
+            "LKneePitch": 0.9,  # a NAO's
+            "HipPitch": -0.3,  # a Pepper's
+        },
+    ],
+    ids=["zero pose", "moved pose"],
+)
+def test_a_point_on_a_zone_names_that_zone(
+    any_world: tuple[Robot, mujoco.MjModel], angles: dict[str, float]
+):
+    robot, world = any_world
+    data = mujoco.MjData(world)
+    PoseWriter(world).apply(data, _standing(angles))
+    for name in ROBOTS[robot].touch_zones:
+        geom = world.geom(name).id
+        body = int(world.geom_bodyid[geom])
+        centre = data.geom_xpos[geom].copy()
+        axis, half = _thin_axis(world, data, geom)
+        # Its centre, and a click just off its surface, inside the margin.
+        assert touch_zone_at(world, data, body, _in_body(data, body, centre)) == name
+        surface = centre + axis * (half + 0.8 * TOUCH_MARGIN)
+        assert touch_zone_at(world, data, body, _in_body(data, body, surface)) == name
+        # Two centimetres off it, nothing.
+        away = centre + axis * (half + TOUCH_MARGIN + 0.02)
+        assert touch_zone_at(world, data, body, _in_body(data, body, away)) is None
+
+
+def test_a_point_names_only_its_own_bodys_zones(
+    any_world: tuple[Robot, mujoco.MjModel],
+):
+    _, world = any_world
+    data = mujoco.MjData(world)
+    PoseWriter(world).apply(data, _standing({}))
+    head_front = world.geom("touch_Head_Front").id
+    torso = world.body("torso").id
+    point = _in_body(data, torso, data.geom_xpos[head_front])
+    assert touch_zone_at(world, data, torso, point) is None
+    # The arm carries no zone: a click on it is no touch.
+    bicep = world.body("LBicep").id
+    assert touch_zone_at(world, data, bicep, np.zeros(3)) is None
+
+
+def test_each_zone_names_its_sensor():
+    assert TOUCH_SENSORS["touch_Head_Front"] == "Head/Touch/Front"
+    assert TOUCH_SENSORS["touch_RFoot_Bumper_Left"] == "RFoot/Bumper/Left"
+    # A Pepper's base bumpers: ALTouch's names, not their keys' (Platform/<side>/Bumper).
+    assert TOUCH_SENSORS["touch_Platform_FrontLeft_Bumper"] == "Bumper/FrontLeft"
+    assert TOUCH_SENSORS["touch_Platform_Back_Bumper"] == "Bumper/Back"
+    assert set(TOUCH_SENSORS) == set(TOUCH_ZONES)
+    for zone, key in TOUCH_ZONES.items():
+        if not zone.startswith("touch_Platform_"):
+            assert key == f"Device/SubDeviceList/{TOUCH_SENSORS[zone]}/Sensor/Value"

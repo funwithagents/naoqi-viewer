@@ -7,7 +7,7 @@ tests:
 
 # Viewer
 
-**Status:** Implemented
+**Status:** Updated
 
 ## Purpose
 
@@ -22,24 +22,25 @@ The window: it poses the model from a [pose source](source.md) and draws it, wit
 - Both side panels start hidden; the standard MuJoCo key toggles them.
 - The default camera tracks the `torso` body, so the robot stays in view when it walks. It looks at the robot from the front, slightly to its left (azimuth 150°, elevation −15°, at the robot's `view_distance`: 1.3 m from a NAO, 2.6 m from a Pepper, twice as tall, [model.md](model.md)), so the robot's left is on the watcher's right, which is why the camera pictures are mirrored by default ([cameras.md](cameras.md)). Double-click or the usual MuJoCo keys switch to a free camera.
 - **Window title**: the passive viewer has no title argument; it titles its window `MuJoCo : <model name>`. The title is therefore set when the world is compiled, through `load_world(..., name=...)` ([model.md](model.md)); [api.md](api.md) passes `naoqi-viewer · <mode> · <url>`.
+- **Double-click on a touch sensor** touches it (Touch by double-click, below); a double-click anywhere else keeps MuJoCo's meaning.
 - **Keys**: every letter and digit is already a MuJoCo viewer shortcut, and keys reach both MuJoCo and naoqi-viewer's `key_callback`, so naoqi-viewer only uses function keys MuJoCo leaves free (F8 and up): F9 for the status overlay, F10 for the camera pictures, F11 to mirror them. The people markers have no key: the `people_display` flag alone turns them on ([people.md](people.md)).
 
 ### Loop
 
-`run(model, source, *, ghost=False, attribution=None, cameras=None, cameras_mirror=True, people=None, shell=None, on_frame=None, stop=None)` runs until the window closes or `stop` (a `threading.Event`) is set:
+`run(model, source, *, ghost=False, attribution=None, cameras=None, cameras_mirror=True, people=None, shell=None, on_frame=None, on_touch=None, stop=None)` runs until the window closes or `stop` (a `threading.Event`) is set:
 
 1. `sample = source.latest()`; if its `seq` is new, `PoseWriter.apply` writes it into `data` (which runs `mj_kinematics` and `mj_camlight`). With a `shell` painter, the shell colour follows `source.info` (Shell colour, below).
-2. Update the ghost, the overlay, with a `cameras` source the camera pictures and, with a `people` source, the people markers (below).
+2. Read MuJoCo's selection for a double-click on a touch sensor, calling `on_touch` for it, then update the ghost, the overlay, with a `cameras` source the camera pictures, with a `people` source the people markers, and the flash of a touched zone (below).
 3. Call `on_frame(model, data, sample)` if given, where `sample` is the sample the model is posed with (`None` before the first). The viewer process ([api.md](api.md)) uses this hook to serve camera renders between frames, on the thread that owns the window.
 4. `handle.sync()`, then sleep to the next 1/60 s tick (ticks on a fixed schedule, as in [source.md](source.md)).
 
-Steps 1 and 2 live in a `ViewerState` class (posing, shell colour, overlay texts, ghost geoms, camera pictures, people markers, key handling) that works without a window: the fast tests drive it offscreen with a fake `PoseSource` and an `MjvScene`. `run` only wires it to `launch_passive`, and is tested in the live tier.
+Steps 1 and 2 live in a `ViewerState` class (posing, shell colour, overlay texts, ghost geoms, camera pictures, people markers, touches, key handling) that works without a window: the fast tests drive it offscreen with a fake `PoseSource` and an `MjvScene`. `run` only wires it to `launch_passive`, and is tested in the live tier.
 
 `mj_step` is never called: the pose comes only from the source.
 
 ### Headless loop
 
-`run_headless(model, source, *, shell=None, on_frame=None, stop=None)` is the loop of a headless viewer ([api.md](api.md), Headless). It runs until `stop` is set, which is the only way out because there is no window. Each tick it calls `ViewerState.update()` (step 1), then `on_frame` (step 3), then sleeps to the next 1/60 s tick (step 4, without `sync`). There is no overlay and no ghost (step 2), and no key handling. Everything else is shared with `run` through `ViewerState`, so a pose reaches a camera frame the same way in both loops.
+`run_headless(model, source, *, shell=None, on_frame=None, stop=None)` is the loop of a headless viewer ([api.md](api.md), Headless). It runs until `stop` is set, which is the only way out because there is no window. Each tick it calls `ViewerState.update()` (step 1), then `on_frame` (step 3), then sleeps to the next 1/60 s tick (step 4, without `sync`). There is no overlay and no ghost (step 2), and no key handling or touch: there is no window to click. Everything else is shared with `run` through `ViewerState`, so a pose reaches a camera frame the same way in both loops.
 
 `viewer.py` imports `mujoco.viewer` (and through it GLFW) inside `run` only, so a headless viewer process never loads the window stack.
 
@@ -77,6 +78,17 @@ With `cameras_display: true` in the config, the viewer process hands `run` a `Ca
 
 With `people_display: true` in the config, the viewer process hands `run` a `PeopleSource` ([people.md](people.md)), and each frame `ViewerState` adds one labelled sphere per person NAOqi lists to `handle.user_scn`, after the ghost's geoms, at the person's `PositionInWorldFrame`: yellow for a visible person, grey for one NAOqi tracks without seeing. `user_scn` is the window's alone, so the camera renders never contain a marker. A stale `People` draws nothing. The colours, sizes, staleness rule and tests are [people.md](people.md)'s; this spec only places the step in the loop. The headless loop has no markers, and the config refuses the combination.
 
+### Touch by double-click (`on_touch` given)
+
+A robot senses touch in the places its model's touch zones mark, 14 on a NAO and 8 on a Pepper ([model.md](model.md), Touch zones and The robots). In the window, a double-click on one of them touches it: the window says which sensor was touched, and the caller decides what a touch does. naoqi-viewer never writes to NAOqi ([source.md](source.md): it only reads), so on naoqi-sim the touch input turns the event into the sensor's ALMemory key, and in mirror mode on a real robot nothing is written unless the caller does it.
+
+- **Why a double-click.** MuJoCo's passive viewer hands Python its keys (`key_callback`) and nothing of the mouse: its clicks stay in its own window code. What a click leaves that Python can read is the selection: a double-click selects the body under the cursor, and the viewer records the selected body and the point clicked on it, in the body's frame (`handle.perturb.select`, `handle.perturb.localpos`), when the window syncs. A single click selects nothing (the left button rotates the view), so it cannot be seen without replacing MuJoCo's mouse handling, which would break its camera controls. A double-click is also deliberate: dragging to rotate the view never touches the robot.
+- **From a selection to a sensor**: `touch_zone_at(model, data, body, point)` ([model.md](model.md), Touch zones) takes the selected body and the clicked point, and answers the zone it lands on, or `None`. The clicked point is on whatever the window draws (the placeholder's touch parts, which the zones cover a hair larger, or Aldebaran's meshes, which the zones are moved onto): it lands on a zone when it lies inside the zone's shape grown by `TOUCH_MARGIN` (5 mm) on every side; when it lies inside more than one, the nearest centre (in the zone's own scale) wins. A double-click elsewhere on the robot (its arm, its cheek), on a prop or on the floor names no zone and keeps MuJoCo's meaning: the body stays selected.
+- **One touch per double-click.** `ViewerState.take_touch(perturb, now)`, called with the window's perturbation under `handle.lock()` each tick, compares the selection with the last one it saw (the body and the point): a new selection on a zone is a touch. It then clears the selection (`perturb.select = 0`), so a second double-click on the same zone is a second touch, and returns the zone. `run` calls `on_touch(zone)` with it, outside the lock. The window holds nothing: a touch is an instant, and how long it lasts is the caller's to decide (naoqi-sim taps the sensor for 0.2 s).
+- **The flash**: the touched zone is drawn in `handle.user_scn` for `TOUCH_FLASH` (0.3 s) after the touch, in its own shape and pose and in an opaque touch colour (`TOUCH_FLASH_RGBA`), after the ghost and the people markers, so the person who clicked sees what they touched. Like the other `user_scn` geoms it is the window's only: a camera render never shows it.
+- The chest button is a zone of the model like the others, so a double-click on it is a touch too; a caller that has no such sensor ignores it (naoqi-sim does).
+- **Tests**: the fast tier drives `ViewerState.take_touch` with an `MjvPerturb` set as a double-click sets it, on the posed model offscreen: a point on each zone names that zone and clears the selection, a second identical double-click is a second touch, a point on the arm, a prop or the floor is none and keeps the selection, the flash is drawn for 0.3 s and then not; `touch_zone_at` itself in [model.md](model.md). The window's own double-click needs a display and a hand: it is checked by hand, as the window's keys are.
+
 ### Attribution overlay (bottom-right)
 
 - Text: `<robot> meshes © Aldebaran, CC BY-NC-ND 4.0`, the robot drawn (`NAO meshes © Aldebaran, CC BY-NC-ND 4.0`, `Pepper meshes © Aldebaran, CC BY-NC-ND 4.0`).
@@ -85,4 +97,4 @@ With `people_display: true` in the config, the viewer process hands `run` a `Peo
 
 ## Open questions
 
-1. **Touch input**: raising touch events for awareness by clicking on the robot (e.g. the head). That's a future [api.md](api.md) op, deferred.
+1. ~~**Touch input**~~: settled Dec 3, 2026: a double-click on a touch zone is a `touch` event to the caller (Touch by double-click, above; [api.md](api.md), Events). Holding a sensor, or several, from the window is not designed: the window has no buttons, and naoqi-sim's controls page does it.

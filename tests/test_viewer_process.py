@@ -148,7 +148,7 @@ def test_ready_line_on_the_first_frame_only(world: mujoco.MjModel):
         harness.frame()
         harness.frame()
         assert harness.announced == [
-            f"NAOQI_VIEWER_READY port={harness.server.port} protocol=2"
+            f"NAOQI_VIEWER_READY port={harness.server.port} protocol=3"
         ]
     finally:
         harness.close()
@@ -157,7 +157,7 @@ def test_ready_line_on_the_first_frame_only(world: mujoco.MjModel):
 def test_hello_and_status(sim: Harness):
     header, _ = sim.request(op="hello", id=1)
     assert header["ok"] and header["id"] == 1
-    assert (header["protocol"], header["mode"]) == (2, "sim")
+    assert (header["protocol"], header["mode"]) == (3, "sim")
 
     header, _ = sim.request(op="status", id=2)
     assert (
@@ -671,3 +671,49 @@ def test_a_viewer_that_gives_up_waiting_exits_cleanly():
     assert returncode == 1, err[-2000:]
     assert "NAOQI_VIEWER_ERROR no NAOqi at" in out
     assert "waiting for it" in err  # said while it waited
+
+
+def test_a_touch_is_an_event_on_the_callers_connection_between_answers(sim: Harness):
+    assert sim.caller is not None
+    sim.request(op="hello", id=1)  # once answered, the server holds the connection
+    sim.server.on_touch("touch_LHand_Back")
+    sim.server.on_touch("touch_ChestBoard_Button")
+    sim.caller.settimeout(5)
+    assert protocol.read_message(sim.caller)[0] == {
+        "event": "touch",
+        "sensor": "LHand/Touch/Back",
+        "zone": "touch_LHand_Back",
+    }
+    assert protocol.read_message(sim.caller)[0]["sensor"] == "ChestBoard/Button"
+    header, _ = sim.request(op="hello", id=7)
+    assert header["ok"] and header["id"] == 7
+
+
+def test_a_peppers_bumper_touch_names_the_sensor_as_altouch_does():
+    harness = Harness(load_world(variant="placeholder", robot="pepper"), "sim")
+    try:
+        harness.connect()
+        harness.request(op="hello", id=1)
+        harness.server.on_touch("touch_Platform_FrontRight_Bumper")
+        assert harness.caller is not None
+        harness.caller.settimeout(5)
+        assert protocol.read_message(harness.caller)[0] == {
+            "event": "touch",
+            "sensor": "Bumper/FrontRight",
+            "zone": "touch_Platform_FrontRight_Bumper",
+        }
+    finally:
+        harness.close()
+
+
+def test_a_touch_before_the_caller_connects_is_dropped(world: mujoco.MjModel):
+    harness = Harness(world, "sim")
+    try:
+        harness.server.on_touch(
+            "touch_Head_Front"
+        )  # no connection yet: nothing to write to
+        harness.connect()
+        header, _ = harness.request(op="hello", id=1)
+        assert header["id"] == 1  # the first message the caller gets is its answer
+    finally:
+        harness.close()

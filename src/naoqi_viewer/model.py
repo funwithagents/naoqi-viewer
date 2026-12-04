@@ -98,6 +98,65 @@ TOUCH_ZONES: Mapping[str, str] = {
 }
 
 
+def _altouch_name(sensor: str) -> str:
+    """A sensor as ALTouch names it: its key's own name, but Bumper/<side> for a Pepper's base
+    bumpers, whose keys are Platform/<side>/Bumper."""
+    parts = sensor.split("/")
+    if parts[0] == "Platform":
+        return f"Bumper/{parts[1]}"
+    return sensor
+
+
+# Each zone's sensor as ALTouch names it ("Head/Touch/Front", "Bumper/FrontLeft"), every robot's.
+TOUCH_SENSORS: Mapping[str, str] = {
+    "touch_" + sensor.replace("/Touch/", "_").replace("/", "_"): _altouch_name(sensor)
+    for sensor in (*_TOUCH_SENSORS, *_PEPPER_TOUCH_SENSORS)
+}
+TOUCH_MARGIN = (
+    0.005  # m: a zone's shape grown by this much on every side takes the clicks
+)
+
+
+def _half_extents(model: mujoco.MjModel, geom: int) -> np.ndarray:
+    """A zone's half-extents along its own axes, grown by the margin."""
+    size = model.geom_size[geom]
+    if model.geom_type[geom] == mujoco.mjtGeom.mjGEOM_CYLINDER:
+        size = np.array([size[0], size[0], size[1]])
+    return size + TOUCH_MARGIN
+
+
+def _zone_norm(model: mujoco.MjModel, geom: int, local: np.ndarray) -> float:
+    """How far `local` (in the zone's frame) is from its centre, 1 on the grown shape's surface."""
+    scaled = np.abs(local) / _half_extents(model, geom)
+    kind = model.geom_type[geom]
+    if kind == mujoco.mjtGeom.mjGEOM_BOX:
+        return float(scaled.max())
+    if kind == mujoco.mjtGeom.mjGEOM_CYLINDER:
+        return float(max(np.hypot(scaled[0], scaled[1]), scaled[2]))
+    return float(np.linalg.norm(scaled))  # ellipsoid
+
+
+def touch_zone_at(
+    model: mujoco.MjModel,
+    data: mujoco.MjData,
+    body: int,
+    point: Sequence[float] | np.ndarray,
+) -> str | None:
+    """The touch zone a point lands on, given in the frame of `body` of the posed model, as
+    MuJoCo's selection gives a clicked point; None when it lands on none of that body's zones."""
+    world = data.xpos[body] + data.xmat[body].reshape(3, 3) @ np.asarray(point, float)
+    best: tuple[float, str] | None = None
+    for name in TOUCH_ZONES:
+        geom = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, name)
+        if geom < 0 or model.geom_bodyid[geom] != body:
+            continue
+        local = data.geom_xmat[geom].reshape(3, 3).T @ (world - data.geom_xpos[geom])
+        norm = _zone_norm(model, geom, local)
+        if norm <= 1.0 and (best is None or norm < best[0]):
+            best = (norm, name)
+    return None if best is None else best[1]
+
+
 @dataclass(frozen=True)
 class RobotModel:
     """A robot naoqi-viewer draws, and the tables that go with its model (model.md)."""

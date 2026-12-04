@@ -21,7 +21,7 @@ from naoqi_viewer.cameras import (
 )
 from naoqi_viewer.config import ROBOT_NAMES, Robot
 from naoqi_viewer.meshes import ShellPainter, shell_color
-from naoqi_viewer.model import ROBOTS, PoseWriter
+from naoqi_viewer.model import ROBOTS, PoseWriter, touch_zone_at
 from naoqi_viewer.people import (
     PERSON_RADIUS,
     PeopleReader,
@@ -47,6 +47,8 @@ GHOST_MIN_TURN = 0.025  # Frobenius distance between rotations, about 0.5°
 KEY_TOGGLE_STATUS = 298
 KEY_TOGGLE_CAMERAS = 299
 KEY_TOGGLE_MIRROR = 300
+TOUCH_FLASH = 0.3  # s a touched zone stays drawn
+TOUCH_FLASH_RGBA = (1.0, 0.55, 0.1, 1.0)
 
 _VISUAL_GROUP = 1
 
@@ -54,6 +56,8 @@ _VISUAL_GROUP = 1
 Text = tuple[int | None, int | None, str | None, str | None]
 # Called between frames with the model, its data and the sample it is posed with.
 FrameHook = Callable[[mujoco.MjModel, mujoco.MjData, Sample | None], None]
+# Called with the touch zone a double-click landed on ("touch_Head_Front").
+TouchHook = Callable[[str], None]
 # A camera picture: where it goes in the view, and the RGB image of exactly that size.
 Picture = tuple[Rect, np.ndarray]
 
@@ -109,6 +113,51 @@ class ViewerState:
         self._seq = 0
         self._ghost_option = _robot_visuals_option()
         self._perturb = mujoco.MjvPerturb()
+        self._selection: tuple[int, tuple[float, ...]] | None = None  # last one seen
+        self._flash: tuple[int, float] | None = None  # zone geom, until when
+
+    def take_touch(self, perturb: mujoco.MjvPerturb, now: float) -> str | None:
+        """The touch zone a new double-click selected, from the window's perturbation, or None.
+
+        A double-click selects a body and records the point clicked on it; a new selection that
+        lands on a touch zone is a touch: the selection is cleared, so the same zone can be
+        touched again, and the zone flashes from `now`."""
+        body = int(perturb.select)
+        if body <= 0:
+            self._selection = None
+            return None
+        selection = (body, tuple(float(v) for v in perturb.localpos))
+        if selection == self._selection:
+            return None
+        self._selection = selection
+        zone = touch_zone_at(self.model, self.data, body, perturb.localpos)
+        if zone is None:
+            return None
+        perturb.select = 0
+        perturb.active = 0
+        self._selection = None
+        self._flash = (self.model.geom(zone).id, now + TOUCH_FLASH)
+        return zone
+
+    def draw_touch_flash(self, scene: mujoco.MjvScene, now: float) -> None:
+        """Append the zone touched less than TOUCH_FLASH ago to `scene`, in its shape and pose."""
+        if self._flash is None:
+            return
+        geom, until = self._flash
+        if now >= until:
+            self._flash = None
+            return
+        if scene.ngeom >= scene.maxgeom:
+            return
+        mujoco.mjv_initGeom(
+            scene.geoms[scene.ngeom],
+            int(self.model.geom_type[geom]),
+            self.model.geom_size[geom].copy(),
+            self.data.geom_xpos[geom].copy(),
+            self.data.geom_xmat[geom].copy(),
+            np.array(TOUCH_FLASH_RGBA, dtype=np.float32),
+        )
+        scene.ngeom += 1
 
     def update(self) -> Sample | None:
         """Pose the model from the source's latest sample if it is new; return that sample.
@@ -337,9 +386,13 @@ def run(
     people: PeopleReader | None = None,
     shell: ShellPainter | None = None,
     on_frame: FrameHook | None = None,
+    on_touch: TouchHook | None = None,
     stop: threading.Event | None = None,
 ) -> None:
     """Show the robot in a MuJoCo window until it is closed or `stop` is set. On macOS, needs mjpython.
+
+    `on_touch(zone)` runs on this thread for each double-click on a touch zone (viewer.md, Touch by
+    double-click).
 
     `on_frame(model, data, sample)` runs between frames, on this thread, with the sample the model
     is posed with. With `cameras`, the head cameras' pictures are drawn in the view's top-right
@@ -376,8 +429,12 @@ def run(
         while handle.is_running() and not stop.is_set():
             with handle.lock():
                 state.update()
+                touched = state.take_touch(handle.perturb, time.monotonic())
                 state.draw_ghost(handle.user_scn)
                 state.draw_people(handle.user_scn, time.monotonic())
+                state.draw_touch_flash(handle.user_scn, time.monotonic())
+            if touched is not None and on_touch is not None:
+                on_touch(touched)
             handle.set_texts(state.texts(time.monotonic()))
             # Outside the lock: an upload waits for the render thread, which needs it.
             for texture in state.take_repainted():
