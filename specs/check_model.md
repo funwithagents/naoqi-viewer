@@ -8,7 +8,7 @@ tests:
 
 # Model check
 
-**Status:** Updated
+**Status:** Implemented
 
 ## Purpose
 
@@ -64,4 +64,4 @@ class CheckReport:
 
 ## Open questions
 
-1. **A Pepper's effectors** were placed from the URDF and NAOqi's chains; their offsets, and whether the MP URDF matches the B2C Pepper naoqi-sim runs, are what the first run against naoqi-sim's Pepper settles ([model.md](model.md), "The Pepper"); the result is recorded there.
+1. **A Pepper on a real robot**: the Pepper's model passes against naoqi-sim's NAOqi 2.5 (every effector at 0.00 mm, within 0.06°, Dec 4, 2026; [model.md](model.md), "The Pepper"); a real Pepper, which `check-model` would need `--allow-real` for, hasn't been checked.

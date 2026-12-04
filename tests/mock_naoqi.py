@@ -13,7 +13,8 @@ import mujoco
 import numpy as np
 import qi
 
-from naoqi_viewer.model import JOINT_NAMES, NaoPose, PoseWriter, load_world
+from naoqi_viewer.config import Robot
+from naoqi_viewer.model import ROBOTS, NaoPose, PoseWriter, load_world
 
 Target = Literal["virtual", "naoqi-sim", "real"]
 
@@ -38,7 +39,17 @@ FRAME_TORSO = 0
 FRAME_WORLD = 1
 RGB = 11  # ALVideoDevice's kRGBColorSpace
 YUV422 = 9  # kYUV422ColorSpace: Y0 U Y1 V for each pair of pixels
-EFFECTORS = ("Head", "LArm", "RArm", "LLeg", "RLeg")
+EFFECTORS = ROBOTS["nao"].effectors  # a NAO's; the mock serves its body's
+
+PEPPER_STANDING_HEIGHT = 0.82  # m: a Pepper's torso above the floor
+
+# A Pepper's RobotConfig/ keys, as naoqi-sim's Pepper publishes them (Dec 4, 2026).
+PEPPER_KEYS = {
+    "RobotConfig/Body/Type": "Juliette",
+    "RobotConfig/Body/Version": "1.1.0",
+    "RobotConfig/Body/Color": "0",
+    "RobotConfig/Head/Color": "0",
+}
 
 # Torso upright, standing on the floor (the model's standing height).
 STANDING_TORSO: tuple[float, ...] = (
@@ -194,9 +205,10 @@ class MockNaoqi:
         self,
         target: Target = "virtual",
         version: str = "2.1.4.13",
-        body_names: Sequence[str] = JOINT_NAMES,
+        body_names: Sequence[str] | None = None,
         people_perception: bool = True,
         robot: Mapping[str, str] | None = None,
+        body: Robot = "nao",
     ) -> None:
         self.target: Target = target
         self.version = version
@@ -204,11 +216,18 @@ class MockNaoqi:
         # default, as a desktop naoqi-bin. Read again by `restart`.
         self.robot: dict[str, str] = dict(robot or {})
         self.calls: list[tuple[str, str, tuple[Any, ...]]] = []
-        self._body_names = list(body_names)
+        # Which robot's body ALMotion serves: its names (unless given) and effectors, from its model.
+        self.body: Robot = body
+        self._effectors = ROBOTS[body].effectors
+        self._body_names = list(
+            ROBOTS[body].joint_names if body_names is None else body_names
+        )
         self._lock = threading.Lock()
         self._measured: dict[str, float] = dict.fromkeys(self._body_names, 0.0)
         self._commanded: dict[str, float] = dict.fromkeys(self._body_names, 0.0)
         self._torso = np.array(STANDING_TORSO, dtype=float).reshape(4, 4)
+        if body == "pepper":
+            self._torso[2, 3] = PEPPER_STANDING_HEIGHT
         self._effector_errors: dict[str, np.ndarray] = {}
         self._clips: dict[str, tuple[float, float]] = {}
         self._memory: dict[str, Any] = {}
@@ -223,7 +242,7 @@ class MockNaoqi:
         self._failure: str | None = None
         self._session: Any = None
         self.url = "tcp://127.0.0.1:0"
-        self._model = load_world(variant="placeholder")
+        self._model = load_world(variant="placeholder", robot=body)
         self._data = mujoco.MjData(self._model)
         self._writer = PoseWriter(self._model)
 
@@ -373,7 +392,7 @@ class MockNaoqi:
     def _getTransform(self, name: str, frame: int, use_sensors: bool) -> list[float]:
         if name == "Torso":
             matrix = self._torso if frame == FRAME_WORLD else np.eye(4)
-        elif name in EFFECTORS:
+        elif name in self._effectors:
             matrix = self._effector(name, frame)
         else:
             raise RuntimeError(f"ALMotion.getTransform: unknown name {name!r}")

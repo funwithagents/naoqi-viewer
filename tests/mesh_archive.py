@@ -1,8 +1,8 @@
 """A naoqi-meshes-shaped archive built at test time from shapes of our own (no Aldebaran file).
 
-The archive follows the release contract in specs/meshes.md: an encrypted zip holding
-naoqi-meshes-V40-r<N>/ with manifest.json, meshes/*.obj and textures/*.png. Every mesh of
-the visual table gets a textured tetrahedron, and the head a second, flat-colored part.
+The archives follow the release contract in specs/meshes.md: one encrypted zip per robot holding
+naoqi-meshes-<set>-r<N>/ with manifest.json, meshes/*.obj and textures/*.png. Every mesh of the
+robot's visual table gets a textured tetrahedron, and the head a second, flat-colored part.
 """
 
 import hashlib
@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from naoqi_viewer import meshes
+from naoqi_viewer.config import ROBOTS, Robot
 
 LICENSE_TEXT = b"Test license: CC BY-NC-ND 4.0 stand-in.\n"
 
@@ -76,14 +77,14 @@ def png_pixels(pixels: list[list[tuple[int, int, int]]]) -> bytes:
     )
 
 
-def write_release_tree(root: Path, release: str) -> Path:
-    """Write the unencrypted naoqi-meshes-V40-r<N>/ folder under `root`; returns it."""
-    folder = root / meshes.archive_name(release)
+def write_release_tree(root: Path, release: str, robot: Robot = "nao") -> Path:
+    """Write a robot's unencrypted naoqi-meshes-<set>-r<N>/ folder under `root`; returns it."""
+    folder = root / meshes.archive_name(robot, release)
     (folder / "meshes").mkdir(parents=True)
     (folder / "textures").mkdir()
     (folder / "textures" / "skin.png").write_bytes(png_pixels(ATLAS))
     entries: dict[str, list[dict[str, object]]] = {}
-    for visual in meshes.visual_table():
+    for visual in meshes.visual_table(robot):
         stem = Path(visual.mesh).stem
         (folder / "meshes" / f"{stem}_0.obj").write_text(TEXTURED_OBJ)
         parts: list[dict[str, object]] = [
@@ -103,7 +104,13 @@ def write_release_tree(root: Path, release: str) -> Path:
                 }
             )
         entries[visual.mesh] = parts
-    manifest = {"format": 1, "release": release, "source": {}, "meshes": entries}
+    manifest = {
+        "format": 1,
+        "release": release,
+        "mesh_set": meshes.MESH_SETS[robot],
+        "source": {},
+        "meshes": entries,
+    }
     (folder / "manifest.json").write_text(json.dumps(manifest, indent=2))
     (folder / "LICENSE").write_bytes(LICENSE_TEXT)
     (folder / "NOTICE").write_text("Test meshes, our own shapes.\n")
@@ -185,38 +192,64 @@ def zip_encrypted(source_root: Path, folder_name: str, out: Path) -> bytes:
 
 @dataclass
 class FakeRelease:
-    """A pinned fake release: its archive bytes, and the URLs fetch downloaded."""
+    """A pinned fake release: each published robot's archive, and the URLs fetch downloaded."""
 
     release: str
-    archive: bytes
-    archive_path: Path
+    archives: dict[Robot, bytes]
+    archive_paths: dict[Robot, Path]
     downloads: list[str]
+
+    @property
+    def archive(self) -> bytes:  # the NAO's
+        return self.archives["nao"]
+
+    @property
+    def archive_path(self) -> Path:
+        return self.archive_paths["nao"]
 
 
 def install_fake_release(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, release: str = "r0"
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    release: str = "r0",
+    robots: tuple[Robot, ...] = ROBOTS,
 ) -> FakeRelease:
-    """Pin a test-built release, point the data directory into tmp_path, serve downloads."""
+    """Pin a test-built release with an archive for each of `robots` (the others unpublished),
+    point the data directory into tmp_path, serve downloads."""
     build = tmp_path / "build"
-    write_release_tree(build, release)
-    archive_path = tmp_path / f"{meshes.archive_name(release)}.zip"
-    archive = zip_encrypted(build, meshes.archive_name(release), archive_path)
+    archives: dict[Robot, bytes] = {}
+    paths: dict[Robot, Path] = {}
+    for robot in robots:
+        write_release_tree(build, release, robot)
+        name = meshes.archive_name(robot, release)
+        paths[robot] = tmp_path / f"{name}.zip"
+        archives[robot] = zip_encrypted(build, name, paths[robot])
     downloads: list[str] = []
 
     def download(url: str) -> bytes:
         downloads.append(url)
         if url == meshes.license_url(release):
             return LICENSE_TEXT
-        if url == meshes.archive_url(release):
-            return archive
+        for robot, archive in archives.items():
+            if url == meshes.archive_url(robot, release):
+                return archive
         raise meshes.MeshesError(f"download failed: {url}: not found")
 
     monkeypatch.setattr(meshes, "RELEASE", release)
-    monkeypatch.setattr(meshes, "ARCHIVE_SHA256", hashlib.sha256(archive).hexdigest())
+    monkeypatch.setattr(
+        meshes,
+        "ARCHIVE_SHA256",
+        {
+            robot: hashlib.sha256(archives[robot]).hexdigest()
+            if robot in archives
+            else None
+            for robot in ROBOTS
+        },
+    )
     monkeypatch.setattr(
         meshes, "LICENSE_SHA256", hashlib.sha256(LICENSE_TEXT).hexdigest()
     )
     monkeypatch.setattr(meshes, "_download", download)
     data = tmp_path / "data" / "meshes"
     monkeypatch.setattr(meshes, "data_dir", lambda: data)
-    return FakeRelease(release, archive, archive_path, downloads)
+    return FakeRelease(release, archives, paths, downloads)

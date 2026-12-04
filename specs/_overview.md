@@ -100,7 +100,7 @@ naoqi-viewer depends on libqi (`qi`), `mujoco`, `numpy`, `platformdirs` and `pyy
 | People display (`people_display`, `PeopleSource`, the markers) | Built and tested, against the mock NAOqi and naoqi-sim's NAOqi 2.1 ([people.md](people.md)) |
 | Robot identity (`NAO V5` in the overlay and `status()`) and the meshes' shell colour | Built and tested, against the mock NAOqi, the installed `r1` meshes and a red NAO V5 under NAOqi 2.1 ([source.md](source.md), [meshes.md](meshes.md), [viewer.md](viewer.md)) |
 | Touch zones in the model (14 sensors, named after their ALMemory keys, checked on a NAO V5) and their placeholder parts | Built and tested ([model.md](model.md)) |
-| Pepper: its model from the Pepper 1.0 URDF with placeholder visuals and 8 touch zones, the robot read from NAOqi before the window opens, its meshes in naoqi-meshes `r2`, the two-step license | Being built ([model.md](model.md), [api.md](api.md), [meshes.md](meshes.md)); `r2` waits for the maintainer's build |
+| Pepper: its model from the Pepper 1.0 URDF with placeholder visuals and 8 touch zones, the robot read from NAOqi before the window opens, its meshes in naoqi-meshes `r2`, the two-step license | Built and tested, against the mock NAOqi and naoqi-sim's Pepper on NAOqi 2.5 (`check-model` at 0.00 mm, the live tier headless and windowed); the Pepper's Aldebaran meshes wait for naoqi-meshes `r2` ([model.md](model.md), [api.md](api.md), [meshes.md](meshes.md)) |
 | Camera streaming to the caller, touch from clicks | Deferred, each a future protocol op ([api.md](api.md)); clicks will use the model's touch zones |
 
 ## Licensing

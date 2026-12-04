@@ -8,7 +8,7 @@ tests:
 
 # Command line
 
-**Status:** Updated
+**Status:** Implemented
 
 ## Purpose
 

@@ -1,6 +1,6 @@
 # Pepper model and the robot chosen before the window
 
-**Status:** In progress
+**Status:** Done
 
 Implements `specs/model.md` ("The robots", "The Pepper"), `specs/source.md` (`wait_for_target`, a Pepper's keys and label), `specs/api.md` ("Which robot", the start order, `robot_model`), `specs/config.md` (`world.robot`, `robot_timeout_s`), `specs/viewer.md` (view distance, the mismatch line, the attribution per robot), `specs/check_model.md` (each robot's effectors) and `specs/testing.md` (the mock's Pepper body). It delivers a viewer that draws a Pepper when NAOqi runs one, with placeholder visuals; the Pepper's Aldebaran meshes and the two-step license are [202612041130](202612041130_meshes-per-robot-and-licence-steps.md). Depth and stereo cameras, and a Pepper in CI, are left out.
 

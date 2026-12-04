@@ -23,13 +23,13 @@ import numpy as np
 
 from naoqi_viewer import protocol
 from naoqi_viewer.cameras import CameraSource
-from naoqi_viewer.config import ConfigError, NaoqiViewerConfig, is_scene_path
+from naoqi_viewer.config import ConfigError, NaoqiViewerConfig, Robot, is_scene_path
 from naoqi_viewer.meshes import ShellPainter
 from naoqi_viewer.model import load_world, resolve_variant
 from naoqi_viewer.people import PeopleSource
 from naoqi_viewer.props import POOL_NAMES, PropError, Props
-from naoqi_viewer.source import NaoqiSource, PoseSource, Sample
-from naoqi_viewer.viewer import ATTRIBUTION, run, run_headless
+from naoqi_viewer.source import NaoqiSource, PoseSource, Sample, wait_for_target
+from naoqi_viewer.viewer import attribution, run, run_headless
 
 _log = logging.getLogger(__name__)
 
@@ -114,6 +114,7 @@ class RequestServer:
         url: str,
         variant: str,
         source: PoseSource,
+        robot: str = "nao",
         render: RenderFunction | None,
         props: bool = False,
         accept_timeout: float,
@@ -125,6 +126,7 @@ class RequestServer:
         self._mode = mode
         self._url = url
         self._variant = variant
+        self._robot = robot
         self._source = source
         self._render = render
         self._props_enabled = props  # sim mode: the pool is in the model
@@ -271,6 +273,7 @@ class RequestServer:
             "robot_color": info.robot_color if info is not None else None,
             "url": self._url,
             "variant": self._variant,
+            "robot_model": self._robot,
             "rate": self._source.rate(),
             "pose_seq": latest.seq if latest is not None else 0,
             "data_age": time.monotonic() - latest.received_at
@@ -330,6 +333,30 @@ _PROP_OPS: dict[str, set[str]] = {
 }
 
 
+def _stdin_closed() -> threading.Event:
+    """Set once stdin reaches its end: launch() gives the viewer process a pipe it never writes
+    to, which closes when the caller's process ends, so a viewer still waiting for its robot
+    leaves with its caller. A stdin that can't be read (a test's) never sets it."""
+    closed = threading.Event()
+    try:
+        fd = sys.stdin.fileno()
+    except (OSError, ValueError, AttributeError):
+        return closed  # no stdin to watch (a test's): never set
+
+    def watch() -> None:
+        # The raw descriptor, not sys.stdin.buffer: a thread blocked in the buffered reader holds
+        # its lock, and the interpreter, closing stdin as the process exits, aborts on it.
+        try:
+            while os.read(fd, 1024):
+                pass
+        except OSError:
+            return
+        closed.set()
+
+    threading.Thread(target=watch, name="stdin watch", daemon=True).start()
+    return closed
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run a viewer from its config (`NaoqiViewerConfig.to_dict()` as JSON, the one argument)."""
     args = sys.argv[1:] if argv is None else argv
@@ -350,10 +377,38 @@ def main(argv: list[str] | None = None) -> int:
     mode, url, scene = config.mode, config.naoqi.url, config.world.scene
     if is_scene_path(scene) and not Path(scene).is_file():
         return fail(f"scene file not found: {scene}")
+
+    # Which robot to draw: the one NAOqi names, once it answers (api.md, Which robot).
+    robot: Robot
+    if config.world.robot == "auto":
+        try:
+            info = wait_for_target(
+                url, timeout=config.robot_timeout_s, cancel=_stdin_closed()
+            )
+        except TimeoutError as exc:
+            return fail(str(exc))
+        except ConnectionError:
+            return 1  # the caller is gone: nobody to tell
+        kind = info.robot_kind
+        if kind is None:
+            _log.info(
+                "NAOqi at %s names no robot naoqi-viewer draws (%s); drawing a NAO",
+                url,
+                info.robot_type or "no RobotConfig/Body/Type",
+            )
+        robot = kind or "nao"
+    else:
+        robot = config.world.robot
+    print(f"{protocol.ROBOT_PREFIX} {robot}", flush=True)
+
     try:
-        variant = resolve_variant(config.world.variant)
+        variant = resolve_variant(config.world.variant, robot)
         model = load_world(
-            scene, variant, name=f"naoqi-viewer · {mode} · {url}", props=mode == "sim"
+            scene,
+            variant,
+            name=f"naoqi-viewer · {mode} · {url}",
+            robot=robot,
+            props=mode == "sim",
         )
     except (ValueError, FileNotFoundError) as exc:
         message = str(exc)
@@ -363,7 +418,10 @@ def main(argv: list[str] | None = None) -> int:
         return fail(message)
 
     # The robot's colour on the Aldebaran meshes: neutral until a robot names one (meshes.md).
-    shell = ShellPainter.find(model) if variant == "aldebaran" else None
+    # A Pepper's shell is white: only a NAO's meshes are painted.
+    shell = (
+        ShellPainter.find(model) if variant == "aldebaran" and robot == "nao" else None
+    )
     if shell is not None:
         shell.paint("light-grey")
     renderer = OffscreenRenderer(shell) if mode == "sim" else None
@@ -392,6 +450,7 @@ def main(argv: list[str] | None = None) -> int:
         url=url,
         variant=variant,
         source=source,
+        robot=robot,
         render=renderer,
         props=mode == "sim",
         accept_timeout=config.launch_timeout_s,
@@ -399,14 +458,20 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if config.headless:
             run_headless(
-                model, source, shell=shell, on_frame=server.on_frame, stop=server.stop
+                model,
+                source,
+                robot=robot,
+                shell=shell,
+                on_frame=server.on_frame,
+                stop=server.stop,
             )
         else:
             run(
                 model,
                 source,
+                robot=robot,
                 ghost=config.ghost,
-                attribution=ATTRIBUTION if variant == "aldebaran" else None,
+                attribution=attribution(robot) if variant == "aldebaran" else None,
                 cameras=cameras,
                 cameras_mirror=config.cameras_mirror,
                 people=people,

@@ -2,10 +2,11 @@
   "mode": "mirror",
   "headless": false,
   "naoqi": { "url": "tcp://192.168.1.42:9559", "rate_hz": 50 },
-  "world": { "scene": "empty", "variant": "auto" },
+  "world": { "scene": "empty", "variant": "auto", "robot": "auto" },
   "ghost": true,
   "cameras_display": true,
   "cameras_mirror": true,
   "people_display": false,
-  "launch_timeout_s": 30
+  "launch_timeout_s": 30,
+  "robot_timeout_s": null
 }

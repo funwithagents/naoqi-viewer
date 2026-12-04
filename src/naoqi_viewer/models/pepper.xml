@@ -1,0 +1,439 @@
+<!--
+  Pepper for naoqi-viewer.
+
+  Converted once from the ros-naoqi/pepper_robot URDF (Apache 2.0; see
+  third_party/pepper_description/SOURCE and THIRD_PARTY_NOTICES.md), then maintained by hand:
+  this file is the source of truth (specs/model.md). Kinematics, limits (HeadPitch's upper limit
+  is NAOqi's), masses and inertias come from the URDF. Collision geoms, placeholder visuals,
+  sites, cameras, actuators, sensors and touch zones are naoqi-viewer's own, under Apache-2.0.
+
+  Geom groups: 1 = visuals (class pepper_visual, swapped for Aldebaran's meshes when installed),
+  3 = collision (hidden), 4 = touch zones (class pepper_touch, named touch_* after the NAOqi
+  touch sensor each stands for; hidden, kept with either visual).
+  Site group 4 = sensor and effector sites (hidden).
+-->
+<mujoco model="pepper">
+  <compiler angle="radian" autolimits="true"/>
+
+  <default>
+    <default class="pepper">
+      <default class="pepper_joint">
+        <!-- Placeholder gains until system identification; unused by the viewer. -->
+        <joint damping="0.5" armature="0.01"/>
+        <position kp="50" kv="1" forcerange="-10 10" inheritrange="1"/>
+      </default>
+      <default class="pepper_finger">
+        <joint damping="0.001"/>
+      </default>
+      <default class="pepper_wheel">
+        <joint damping="0.1"/>
+      </default>
+      <default class="pepper_visual">
+        <geom contype="0" conaffinity="0" group="1" material="pepper_white"/>
+      </default>
+      <default class="pepper_touch">
+        <!-- Touch zones, one per NAOqi touch sensor, over either visual (specs/model.md). -->
+        <geom contype="0" conaffinity="0" group="4" rgba="0.2 0.7 1 0.35"/>
+      </default>
+      <default class="pepper_collision">
+        <geom group="3" rgba="0.8 0.3 0.3 0.5"/>
+      </default>
+      <default class="pepper_sensor">
+        <site group="4" size="0.005"/>
+      </default>
+      <default class="pepper_effector">
+        <site group="4" size="0.01" rgba="0.2 0.8 0.2 1"/>
+      </default>
+    </default>
+  </default>
+
+  <asset>
+    <material name="pepper_white" rgba="0.94 0.94 0.93 1" specular="0.4" shininess="0.6"/>
+    <material name="pepper_grey" rgba="0.36 0.37 0.39 1" specular="0.3" shininess="0.4"/>
+    <material name="pepper_dark" rgba="0.12 0.13 0.14 1" specular="0.6" shininess="0.8"/>
+    <material name="pepper_eye" rgba="0.59 0.6 0.61 1" specular="0.8" shininess="0.9"/>
+    <material name="pepper_screen" rgba="0.05 0.07 0.1 1" specular="0.9" shininess="0.95"/>
+  </asset>
+
+  <worldbody>
+    <body name="torso" pos="0 0 0.82" childclass="pepper">
+      <freejoint name="root"/>
+      <inertial pos="0.00322 0 -0.01029" mass="3.99533" fullinertia="0.0452761 0.0432702 0.0258881 0 0.00499091 -0.000266886"/>
+      <geom class="pepper_visual" name="chest" type="ellipsoid" pos="-0.03 0 0.035" size="0.1 0.13 0.115"/>
+      <geom class="pepper_visual" name="shoulders" type="ellipsoid" pos="-0.05 0 0.088" size="0.07 0.155 0.045"/>
+      <geom class="pepper_visual" name="waist" type="ellipsoid" pos="-0.02 0 -0.075" size="0.085 0.105 0.08"/>
+      <geom class="pepper_visual" name="neck_base" type="cylinder" pos="-0.038 0 0.15" size="0.032 0.02" material="pepper_grey"/>
+      <geom class="pepper_visual" name="tablet_mount" type="ellipsoid" pos="0.053614 0 0.04501" quat="0.965926 0 -0.258819 0" size="0.04 0.125 0.1"/>
+      <geom class="pepper_visual" name="tablet" type="box" pos="0.0839249 0 0.06251" quat="0.965926 0 -0.258819 0" size="0.008 0.128 0.088" material="pepper_grey"/>
+      <geom class="pepper_visual" name="tablet_screen" type="box" pos="0.0895541 0 0.06576" quat="0.965926 0 -0.258819 0" size="0.002 0.115 0.074" material="pepper_screen"/>
+      <geom class="pepper_collision" type="box" pos="-0.03 0 0.01" size="0.1 0.13 0.14"/>
+      <site name="imu" pos="0.00239 -0.03575 0.00626" class="pepper_sensor"/>
+      <body name="Neck" pos="-0.038 0 0.1699">
+        <joint name="HeadYaw" class="pepper_joint" axis="0 0 1" range="-2.08567 2.08567"/>
+        <inertial pos="-0.00207 0 -0.02636" mass="0.27391" fullinertia="0.000343501 0.000493898 0.000215252 0 -1.88563e-05 2.09863e-06"/>
+        <geom class="pepper_visual" type="cylinder" fromto="0 0 -0.012 0 0 0.04" size="0.03" material="pepper_grey"/>
+        <body name="Head" pos="0 0 0">
+          <joint name="HeadPitch" class="pepper_joint" axis="0 1 0" range="-0.706858 0.4451"/>
+          <inertial pos="0.00312 0 0.11152" mass="1.51893" fullinertia="0.00597209 0.0059054 0.00570374 0 0.000125138 4.3428e-07"/>
+          <geom class="pepper_visual" name="head_shell" type="ellipsoid" pos="-0.012 0 0.112" size="0.094 0.104 0.104"/>
+          <geom class="pepper_visual" name="eye_left" type="cylinder" pos="0.0757681 0.0368626 0.117266" zaxis="0.944856 0.324193 0.0463133" size="0.021 0.002" material="pepper_dark"/>
+          <geom class="pepper_visual" name="eye_left_led" type="cylinder" pos="0.0771854 0.0373489 0.117336" zaxis="0.944856 0.324193 0.0463133" size="0.014 0.002" material="pepper_eye"/>
+          <geom class="pepper_visual" name="ear_left" type="cylinder" pos="-0.012 0.104 0.112" zaxis="0 1 0" size="0.036 0.004" material="pepper_grey"/>
+          <geom class="pepper_visual" name="ear_left_speaker" type="cylinder" pos="-0.012 0.107 0.112" zaxis="0 1 0" size="0.022 0.002" material="pepper_dark"/>
+          <geom class="pepper_visual" name="eye_right" type="cylinder" pos="0.0757681 -0.0368626 0.117266" zaxis="0.944856 -0.324193 0.0463133" size="0.021 0.002" material="pepper_dark"/>
+          <geom class="pepper_visual" name="eye_right_led" type="cylinder" pos="0.0771854 -0.0373489 0.117336" zaxis="0.944856 -0.324193 0.0463133" size="0.014 0.002" material="pepper_eye"/>
+          <geom class="pepper_visual" name="ear_right" type="cylinder" pos="-0.012 -0.104 0.112" zaxis="0 -1 0" size="0.036 0.004" material="pepper_grey"/>
+          <geom class="pepper_visual" name="ear_right_speaker" type="cylinder" pos="-0.012 -0.107 0.112" zaxis="0 -1 0" size="0.022 0.002" material="pepper_dark"/>
+          <geom class="pepper_visual" name="mouth" type="cylinder" pos="0.0721731 0 0.0657048" zaxis="0.912155 0 -0.409846" size="0.012 0.002" material="pepper_dark"/>
+          <geom class="pepper_visual" name="pad_Head_Front" type="ellipsoid" pos="0.0272699 -1.55431e-19 0.207271" quat="0.961741 1.12083e-16 0.273961 -1.17804e-17" size="0.008 0.04 0.003" material="pepper_grey"/>
+          <geom class="pepper_touch" name="touch_Head_Front" type="ellipsoid" pos="0.026901 0 0.206676" quat="0.961741 1.12083e-16 0.273961 -1.17804e-17" size="0.01 0.05 0.0054"/>
+          <geom class="pepper_visual" name="pad_Head_Middle" type="ellipsoid" pos="0.00434108 -7.77156e-20 0.215127" quat="0.990512 5.61789e-17 0.137424 9.80607e-19" size="0.008 0.04 0.003" material="pepper_grey"/>
+          <geom class="pepper_touch" name="touch_Head_Middle" type="ellipsoid" pos="0.00415051 0 0.214453" quat="0.990512 5.61789e-17 0.137424 9.80607e-19" size="0.01 0.05 0.0054"/>
+          <geom class="pepper_visual" name="pad_Head_Rear" type="ellipsoid" pos="-0.0347234 7.77156e-19 0.213641" quat="0.992501 -5.48604e-16 -0.12224 -8.68903e-17" size="0.008 0.04 0.003" material="pepper_grey"/>
+          <geom class="pepper_touch" name="touch_Head_Rear" type="ellipsoid" pos="-0.0345535 0 0.212962" quat="0.992501 -5.48604e-16 -0.12224 -8.68903e-17" size="0.01 0.05 0.0054"/>
+          <geom class="pepper_collision" type="sphere" pos="-0.012 0 0.112" size="0.1"/>
+          <site name="Head" class="pepper_effector"/>
+          <camera name="CameraTop" pos="0.08601 0 0.16284" quat="0.5 0.5 -0.5 -0.5" fovy="44.3"/>
+          <camera name="CameraBottom" pos="0.09262 0 0.06177" quat="0.640856 0.298836 -0.298836 -0.640856" fovy="44.3"/>
+        </body>
+      </body>
+      <body name="Hip" pos="2e-05 0 -0.139">
+        <joint name="HipRoll" class="pepper_joint" axis="1 0 0" range="-0.514872 0.514872"/>
+        <inertial pos="0.00032 0 -0.06039" mass="1.02338" fullinertia="0.00502422 0.00640971 0.00441082 0 -2.54911e-05 0.000159449"/>
+        <geom class="pepper_visual" type="ellipsoid" pos="0 0 -0.035" size="0.075 0.095 0.05" material="pepper_grey"/>
+        <body name="Pelvis" pos="0 0 -0.079">
+          <joint name="HipPitch" class="pepper_joint" axis="0 1 0" range="-1.03847 1.03847"/>
+          <inertial pos="0.00237 0 -0.09654" mass="2.45917" fullinertia="0.034351 0.0303122 0.0143771 0 0.000223034 -8.37542e-05"/>
+          <geom class="pepper_visual" name="thigh" type="ellipsoid" pos="0 0 -0.13" size="0.085 0.1 0.165"/>
+          <geom class="pepper_collision" type="capsule" fromto="0 0 -0.03 0 0 -0.23" size="0.085"/>
+          <body name="Tibia" pos="0 0 -0.268">
+            <joint name="KneePitch" class="pepper_joint" axis="0 1 0" range="-0.514872 0.514872"/>
+            <inertial pos="0.00220451 0 -0.185729" mass="11.6015" fullinertia="0.129229 0.122839 0.108168 -0.000401943 0.00048556 -1.01666e-08"/>
+            <geom class="pepper_visual" name="knee" type="ellipsoid" pos="0 0 0" size="0.075 0.095 0.045" material="pepper_grey"/>
+            <geom class="pepper_visual" name="skirt" type="ellipsoid" pos="-0.015 0 -0.13" size="0.13 0.145 0.155"/>
+            <geom class="pepper_visual" name="base" type="ellipsoid" pos="-0.025 0 -0.255" size="0.245 0.26 0.065"/>
+            <geom class="pepper_visual" name="base_ring" type="cylinder" pos="-0.025 0 -0.28" size="0.235 0.012" material="pepper_grey"/>
+            <geom class="pepper_visual" name="pad_Platform_FrontLeft_Bumper" type="box" pos="0.10824 0.215957 -0.264" quat="0.970275 0 0 0.242003" size="0.004 0.05 0.014" material="pepper_grey"/>
+            <geom class="pepper_touch" name="touch_Platform_FrontLeft_Bumper" type="box" pos="0.107622 0.215629 -0.264" quat="0.970275 0 0 0.242003" size="0.0072 0.0625 0.0175"/>
+            <geom class="pepper_visual" name="pad_Platform_FrontRight_Bumper" type="box" pos="0.10824 -0.215957 -0.264" quat="0.970275 0 0 -0.242003" size="0.004 0.05 0.014" material="pepper_grey"/>
+            <geom class="pepper_touch" name="touch_Platform_FrontRight_Bumper" type="box" pos="0.107622 -0.215629 -0.264" quat="0.970275 0 0 -0.242003" size="0.0072 0.0625 0.0175"/>
+            <geom class="pepper_visual" name="pad_Platform_Back_Bumper" type="box" pos="-0.26834 -4.60135e-08 -0.264" quat="-1.32679e-06 0 0 1" size="0.004 0.05 0.014" material="pepper_grey"/>
+            <geom class="pepper_touch" name="touch_Platform_Back_Bumper" type="box" pos="-0.26764 -4.4156e-08 -0.264" quat="-1.32679e-06 0 0 1" size="0.0072 0.0625 0.0175"/>
+            <geom class="pepper_collision" type="capsule" fromto="0 0 -0.02 0 0 -0.2" size="0.12"/>
+            <geom class="pepper_collision" type="cylinder" pos="-0.025 0 -0.255" size="0.25 0.065"/>
+            <!-- NAOqi's Leg effector, 6.2 mm ahead of the URDF's base_footprint (check-model, specs/model.md). -->
+            <site name="Leg" pos="0.0062 0 -0.334" class="pepper_effector"/>
+            <body name="WheelFL_link" pos="0.09 0.155 -0.264" quat="0.858948 0 0 0.512063">
+              <joint name="WheelFL" class="pepper_wheel" axis="1 0 0"/>
+              <inertial pos="0 0 0" mass="1.58028" fullinertia="0.00299756 0.00303229 0.00296585 6.3068e-07 5.56903e-06 -9.0408e-07"/>
+              <geom class="pepper_visual" type="cylinder" fromto="-0.018 0 0 0.018 0 0" size="0.07" material="pepper_dark"/>
+            </body>
+            <body name="WheelB_link" pos="-0.17 0 -0.264" quat="1.32679e-06 0 0 -1">
+              <joint name="WheelB" class="pepper_wheel" axis="1 0 0"/>
+              <inertial pos="0 0 0" mass="1.58028" fullinertia="0.00299756 0.00303229 0.00296585 6.3068e-07 5.56903e-06 -9.0408e-07"/>
+              <geom class="pepper_visual" type="cylinder" fromto="-0.018 0 0 0.018 0 0" size="0.07" material="pepper_dark"/>
+            </body>
+            <body name="WheelFR_link" pos="0.09 -0.155 -0.264" quat="0.858948 0 0 -0.512063">
+              <joint name="WheelFR" class="pepper_wheel" axis="1 0 0"/>
+              <inertial pos="0 0 0" mass="1.58028" fullinertia="0.00299756 0.00303229 0.00296585 6.3068e-07 5.56903e-06 -9.0408e-07"/>
+              <geom class="pepper_visual" type="cylinder" fromto="-0.018 0 0 0.018 0 0" size="0.07" material="pepper_dark"/>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="LShoulder" pos="-0.057 0.14974 0.08682">
+        <joint name="LShoulderPitch" class="pepper_joint" axis="0 1 0" range="-2.08567 2.08567"/>
+        <inertial pos="0.00018 -0.01856 0.00099" mass="0.3125" fullinertia="0.000361198 0.000137229 0.000399194 -1.98347e-06 6.35907e-07 -5.68878e-06"/>
+        <geom class="pepper_visual" type="sphere" size="0.046"/>
+        <body name="LBicep" pos="0 0 0">
+          <joint name="LShoulderRoll" class="pepper_joint" axis="0 0 1" range="0.00872665 1.56207"/>
+          <inertial pos="0.08151 0.01284 -0.01017" mass="0.50527" fullinertia="0.000500872 0.00126284 0.00115718 -3.55918e-05 8.51263e-05 9.06813e-06"/>
+          <geom class="pepper_visual" type="capsule" fromto="0.03 0.005 0 0.15 0.014 0" size="0.042"/>
+          <geom class="pepper_collision" type="capsule" fromto="0.03 0 0 0.15 0 0" size="0.04"/>
+          <body name="LElbow" pos="0.1812 0.015 0.00013" quat="0.996917 0 -0.0784588 0">
+            <joint name="LElbowYaw" class="pepper_joint" axis="1 0 0" range="-2.08567 2.08567"/>
+            <inertial pos="-0.02297 -0.00019 0.00119" mass="0.27495" fullinertia="0.000122971 0.000331766 0.000303047 9.86024e-07 -2.55838e-05 -1.98925e-06"/>
+            <geom class="pepper_visual" type="sphere" size="0.034" material="pepper_grey"/>
+            <body name="LForeArm" pos="0 0 0">
+              <joint name="LElbowRoll" class="pepper_joint" axis="0 0 1" range="-1.56207 -0.00872665"/>
+              <inertial pos="0.0593 0.00271 -0.01014" mass="0.16579" fullinertia="0.00156513 0.00173219 0.000273081 1.47517e-05 -6.05746e-05 -1.7619e-07"/>
+              <geom class="pepper_visual" type="capsule" fromto="0.02 0 0 0.125 0 0" size="0.036"/>
+              <geom class="pepper_collision" type="capsule" fromto="0.02 0 0 0.125 0 0" size="0.034"/>
+              <body name="l_wrist" pos="0.15 0 0">
+                <joint name="LWristYaw" class="pepper_joint" axis="1 0 0" range="-1.82387 1.82387"/>
+                <inertial pos="0.03536 -0.00072 -0.00207" mass="0.27555" fullinertia="0.000151643 0.000431099 0.000456172 1.06629e-05 2.89509e-06 -3.13715e-06"/>
+                <geom class="pepper_visual" type="cylinder" fromto="-0.012 0 0 0.006 0 0" size="0.03" material="pepper_grey"/>
+                <geom class="pepper_visual" name="L_hand_back" type="ellipsoid" pos="0.045 0 0.004" size="0.046 0.034 0.026"/>
+                <geom class="pepper_visual" name="L_palm" type="ellipsoid" pos="0.05 0 -0.008" size="0.04 0.03 0.02" material="pepper_grey"/>
+                <geom class="pepper_visual" name="pad_LHand_Back" type="ellipsoid" pos="0.0523703 1.55431e-19 0.030367" quat="0.998734 -1.11163e-16 0.0503035 0" size="0.018 0.014 0.002" material="pepper_grey"/>
+                <geom class="pepper_touch" name="touch_LHand_Back" type="ellipsoid" pos="0.0523 0 0.0296705" quat="0.998734 -1.11163e-16 0.0503035 0" size="0.0225 0.0175 0.0036"/>
+                <geom class="pepper_collision" type="box" pos="0.045 0 0" size="0.045 0.032 0.027"/>
+                <!-- NAOqi's LArm effector, not the URDF's gripper frame (check-model, specs/model.md). -->
+                <site name="LArm" pos="0.0695 0 -0.0303" class="pepper_effector"/>
+                <body name="l_gripper" pos="0.025 0 0">
+                  <joint name="LHand" class="pepper_joint" axis="1 0 0" range="0.02 0.98"/>
+                  <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                </body>
+                <body name="LFinger21_link" pos="0.0873 -0.0073 0.006" quat="0.601288 0.622884 0.334688 -0.372091">
+                  <joint name="LFinger21" class="pepper_finger" axis="0 0 1"/>
+                  <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                  <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                  <body name="LFinger22_link" pos="0.018 0 0" quat="0.866025 0 0 -0.500001">
+                    <joint name="LFinger22" class="pepper_finger" axis="0 0 1"/>
+                    <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                    <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                    <body name="LFinger23_link" pos="0.018 0 0" quat="0.866025 0 0 -0.500001">
+                      <joint name="LFinger23" class="pepper_finger" axis="0 0 1"/>
+                      <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                      <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                    </body>
+                  </body>
+                </body>
+                <body name="LFinger11_link" pos="0.0821 -0.0268 0.004" quat="0.551715 0.669554 0.308667 -0.389913">
+                  <joint name="LFinger11" class="pepper_finger" axis="0 0 1"/>
+                  <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                  <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                  <body name="LFinger12_link" pos="0.018 0 0" quat="0.866025 0 0 -0.500001">
+                    <joint name="LFinger12" class="pepper_finger" axis="0 0 1"/>
+                    <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                    <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                    <body name="LFinger13_link" pos="0.018 0 0" quat="0.866025 0 0 -0.500001">
+                      <joint name="LFinger13" class="pepper_finger" axis="0 0 1"/>
+                      <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                      <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                    </body>
+                  </body>
+                </body>
+                <body name="LFinger41_link" pos="0.074 0.0309 0" quat="0.67484 0.544826 0.399482 -0.296934">
+                  <joint name="LFinger41" class="pepper_finger" axis="0 0 1"/>
+                  <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                  <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                  <body name="LFinger42_link" pos="0.018 0 0" quat="0.866025 0 0 -0.500001">
+                    <joint name="LFinger42" class="pepper_finger" axis="0 0 1"/>
+                    <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                    <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                    <body name="LFinger43_link" pos="0.018 0 0" quat="0.866025 0 0 -0.500001">
+                      <joint name="LFinger43" class="pepper_finger" axis="0 0 1"/>
+                      <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                      <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                    </body>
+                  </body>
+                </body>
+                <body name="LFinger31_link" pos="0.0833 0.0123 0.004" quat="0.638976 0.585343 0.362223 -0.343334">
+                  <joint name="LFinger31" class="pepper_finger" axis="0 0 1"/>
+                  <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                  <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                  <body name="LFinger32_link" pos="0.018 0 0" quat="0.866025 0 0 -0.500001">
+                    <joint name="LFinger32" class="pepper_finger" axis="0 0 1"/>
+                    <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                    <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                    <body name="LFinger33_link" pos="0.018 0 0" quat="0.866025 0 0 -0.500001">
+                      <joint name="LFinger33" class="pepper_finger" axis="0 0 1"/>
+                      <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                      <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                    </body>
+                  </body>
+                </body>
+                <body name="LThumb1_link" pos="0.0482 -0.0357 -0.0199" quat="0.448047 -0.80805 -0.0484228 0.379425">
+                  <joint name="LThumb1" class="pepper_finger" axis="0 0 1"/>
+                  <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                  <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0187 0 0" size="0.006" material="pepper_grey"/>
+                  <body name="LThumb2_link" pos="0.022 0 0" quat="0.866025 0 0 -0.500001">
+                    <joint name="LThumb2" class="pepper_finger" axis="0 0 1"/>
+                    <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                    <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="RShoulder" pos="-0.057 -0.14974 0.08682">
+        <joint name="RShoulderPitch" class="pepper_joint" axis="0 1 0" range="-2.08567 2.08567"/>
+        <inertial pos="0.00018 0.01856 0.00099" mass="0.3125" fullinertia="0.000361198 0.000137229 0.000399194 1.98347e-06 6.35907e-07 5.68878e-06"/>
+        <geom class="pepper_visual" type="sphere" size="0.046"/>
+        <body name="RBicep" pos="0 0 0">
+          <joint name="RShoulderRoll" class="pepper_joint" axis="0 0 1" range="-1.56207 -0.00872665"/>
+          <inertial pos="0.08151 -0.01284 -0.01017" mass="0.50527" fullinertia="0.000500872 0.00126284 0.00115718 3.55918e-05 8.51263e-05 -9.06813e-06"/>
+          <geom class="pepper_visual" type="capsule" fromto="0.03 -0.005 0 0.15 -0.014 0" size="0.042"/>
+          <geom class="pepper_collision" type="capsule" fromto="0.03 0 0 0.15 0 0" size="0.04"/>
+          <body name="RElbow" pos="0.1812 -0.015 0.00013" quat="0.996917 0 -0.0784588 0">
+            <joint name="RElbowYaw" class="pepper_joint" axis="1 0 0" range="-2.08567 2.08567"/>
+            <inertial pos="-0.02297 0.00019 0.00119" mass="0.27495" fullinertia="0.000122971 0.000331766 0.000303047 -9.86024e-07 -2.55838e-05 1.98925e-06"/>
+            <geom class="pepper_visual" type="sphere" size="0.034" material="pepper_grey"/>
+            <body name="RForeArm" pos="0 0 0">
+              <joint name="RElbowRoll" class="pepper_joint" axis="0 0 1" range="0.00872665 1.56207"/>
+              <inertial pos="0.0593 -0.00271 -0.01014" mass="0.16579" fullinertia="0.00156513 0.00173219 0.000273081 -1.47517e-05 -6.05746e-05 1.7619e-07"/>
+              <geom class="pepper_visual" type="capsule" fromto="0.02 0 0 0.125 0 0" size="0.036"/>
+              <geom class="pepper_collision" type="capsule" fromto="0.02 0 0 0.125 0 0" size="0.034"/>
+              <body name="r_wrist" pos="0.15 0 0">
+                <joint name="RWristYaw" class="pepper_joint" axis="1 0 0" range="-1.82387 1.82387"/>
+                <inertial pos="0.03536 0.00072 -0.00207" mass="0.27555" fullinertia="0.000151643 0.000431099 0.000456172 -1.06629e-05 2.89509e-06 3.13715e-06"/>
+                <geom class="pepper_visual" type="cylinder" fromto="-0.012 0 0 0.006 0 0" size="0.03" material="pepper_grey"/>
+                <geom class="pepper_visual" name="R_hand_back" type="ellipsoid" pos="0.045 0 0.004" size="0.046 0.034 0.026"/>
+                <geom class="pepper_visual" name="R_palm" type="ellipsoid" pos="0.05 0 -0.008" size="0.04 0.03 0.02" material="pepper_grey"/>
+                <geom class="pepper_visual" name="pad_RHand_Back" type="ellipsoid" pos="0.0523703 -1.55431e-19 0.030367" quat="0.998734 1.11163e-16 0.0503035 -1.92837e-33" size="0.018 0.014 0.002" material="pepper_grey"/>
+                <geom class="pepper_touch" name="touch_RHand_Back" type="ellipsoid" pos="0.0523 0 0.0296705" quat="0.998734 1.11163e-16 0.0503035 -1.92837e-33" size="0.0225 0.0175 0.0036"/>
+                <geom class="pepper_collision" type="box" pos="0.045 0 0" size="0.045 0.032 0.027"/>
+                <!-- NAOqi's RArm effector, not the URDF's gripper frame (check-model, specs/model.md). -->
+                <site name="RArm" pos="0.0695 0 -0.0303" class="pepper_effector"/>
+                <body name="r_gripper" pos="0.025 0 0">
+                  <joint name="RHand" class="pepper_joint" axis="1 0 0" range="0.02 0.98"/>
+                  <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                </body>
+                <body name="RFinger41_link" pos="0.074 -0.0309 0" quat="0.544827 0.674839 0.296935 -0.399482">
+                  <joint name="RFinger41" class="pepper_finger" axis="0 0 1"/>
+                  <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                  <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                  <body name="RFinger42_link" pos="0.018 0 0" quat="0.866025 0 0 -0.500001">
+                    <joint name="RFinger42" class="pepper_finger" axis="0 0 1"/>
+                    <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                    <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                    <body name="RFinger43_link" pos="0.018 0 0" quat="0.866025 0 0 -0.500001">
+                      <joint name="RFinger43" class="pepper_finger" axis="0 0 1"/>
+                      <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                      <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                    </body>
+                  </body>
+                </body>
+                <body name="RFinger31_link" pos="0.0833 -0.0123 0.004" quat="0.585344 0.638975 0.343335 -0.362222">
+                  <joint name="RFinger31" class="pepper_finger" axis="0 0 1"/>
+                  <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                  <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                  <body name="RFinger32_link" pos="0.018 0 0" quat="0.866025 0 0 -0.500001">
+                    <joint name="RFinger32" class="pepper_finger" axis="0 0 1"/>
+                    <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                    <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                    <body name="RFinger33_link" pos="0.018 0 0" quat="0.866025 0 0 -0.500001">
+                      <joint name="RFinger33" class="pepper_finger" axis="0 0 1"/>
+                      <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                      <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                    </body>
+                  </body>
+                </body>
+                <body name="RFinger21_link" pos="0.0873 0.0073 0.006" quat="0.622882 0.601291 0.372089 -0.334689">
+                  <joint name="RFinger21" class="pepper_finger" axis="0 0 1"/>
+                  <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                  <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                  <body name="RFinger22_link" pos="0.018 0 0" quat="0.866025 0 0 -0.500001">
+                    <joint name="RFinger22" class="pepper_finger" axis="0 0 1"/>
+                    <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                    <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                    <body name="RFinger23_link" pos="0.018 0 0" quat="0.866025 0 0 -0.500001">
+                      <joint name="RFinger23" class="pepper_finger" axis="0 0 1"/>
+                      <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                      <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                    </body>
+                  </body>
+                </body>
+                <body name="RFinger11_link" pos="0.0821 0.0268 0.004" quat="0.669555 0.551715 0.389913 -0.308666">
+                  <joint name="RFinger11" class="pepper_finger" axis="0 0 1"/>
+                  <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                  <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                  <body name="RFinger12_link" pos="0.018 0 0" quat="0.866025 0 0 -0.500001">
+                    <joint name="RFinger12" class="pepper_finger" axis="0 0 1"/>
+                    <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                    <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                    <body name="RFinger13_link" pos="0.018 0 0" quat="0.866025 0 0 -0.500001">
+                      <joint name="RFinger13" class="pepper_finger" axis="0 0 1"/>
+                      <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                      <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                    </body>
+                  </body>
+                </body>
+                <body name="RThumb1_link" pos="0.0482 0.0357 -0.0199" quat="0.808051 -0.448046 0.379425 -0.0484233">
+                  <joint name="RThumb1" class="pepper_finger" axis="0 0 1"/>
+                  <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                  <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0187 0 0" size="0.006" material="pepper_grey"/>
+                  <body name="RThumb2_link" pos="0.022 0 0" quat="0.866025 0 0 -0.500001">
+                    <joint name="RThumb2" class="pepper_finger" axis="0 0 1"/>
+                    <inertial pos="0 0 0" mass="2e-06" fullinertia="1.1e-09 1.1e-09 1.1e-09 0 0 0"/>
+                    <geom class="pepper_visual" type="capsule" fromto="0 0 0 0.0153 0 0" size="0.006" material="pepper_grey"/>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <equality>
+    <joint joint1="LFinger11" joint2="LHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="LFinger12" joint2="LHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="LFinger13" joint2="LHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="LFinger21" joint2="LHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="LFinger22" joint2="LHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="LFinger23" joint2="LHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="LFinger31" joint2="LHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="LFinger32" joint2="LHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="LFinger33" joint2="LHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="LFinger41" joint2="LHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="LFinger42" joint2="LHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="LFinger43" joint2="LHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="LThumb1" joint2="LHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="LThumb2" joint2="LHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="RFinger11" joint2="RHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="RFinger12" joint2="RHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="RFinger13" joint2="RHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="RFinger21" joint2="RHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="RFinger22" joint2="RHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="RFinger23" joint2="RHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="RFinger31" joint2="RHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="RFinger32" joint2="RHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="RFinger33" joint2="RHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="RFinger41" joint2="RHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="RFinger42" joint2="RHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="RFinger43" joint2="RHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="RThumb1" joint2="RHand" polycoef="0 0.872665 0 0 0"/>
+    <joint joint1="RThumb2" joint2="RHand" polycoef="0 0.872665 0 0 0"/>
+  </equality>
+
+  <actuator>
+    <position class="pepper_joint" name="HeadYaw" joint="HeadYaw"/>
+    <position class="pepper_joint" name="HeadPitch" joint="HeadPitch"/>
+    <position class="pepper_joint" name="LShoulderPitch" joint="LShoulderPitch"/>
+    <position class="pepper_joint" name="LShoulderRoll" joint="LShoulderRoll"/>
+    <position class="pepper_joint" name="LElbowYaw" joint="LElbowYaw"/>
+    <position class="pepper_joint" name="LElbowRoll" joint="LElbowRoll"/>
+    <position class="pepper_joint" name="LWristYaw" joint="LWristYaw"/>
+    <position class="pepper_joint" name="LHand" joint="LHand"/>
+    <position class="pepper_joint" name="HipRoll" joint="HipRoll"/>
+    <position class="pepper_joint" name="HipPitch" joint="HipPitch"/>
+    <position class="pepper_joint" name="KneePitch" joint="KneePitch"/>
+    <position class="pepper_joint" name="RShoulderPitch" joint="RShoulderPitch"/>
+    <position class="pepper_joint" name="RShoulderRoll" joint="RShoulderRoll"/>
+    <position class="pepper_joint" name="RElbowYaw" joint="RElbowYaw"/>
+    <position class="pepper_joint" name="RElbowRoll" joint="RElbowRoll"/>
+    <position class="pepper_joint" name="RWristYaw" joint="RWristYaw"/>
+    <position class="pepper_joint" name="RHand" joint="RHand"/>
+  </actuator>
+
+  <sensor>
+    <jointpos name="HeadYaw" joint="HeadYaw"/>
+    <jointpos name="HeadPitch" joint="HeadPitch"/>
+    <jointpos name="LShoulderPitch" joint="LShoulderPitch"/>
+    <jointpos name="LShoulderRoll" joint="LShoulderRoll"/>
+    <jointpos name="LElbowYaw" joint="LElbowYaw"/>
+    <jointpos name="LElbowRoll" joint="LElbowRoll"/>
+    <jointpos name="LWristYaw" joint="LWristYaw"/>
+    <jointpos name="LHand" joint="LHand"/>
+    <jointpos name="HipRoll" joint="HipRoll"/>
+    <jointpos name="HipPitch" joint="HipPitch"/>
+    <jointpos name="KneePitch" joint="KneePitch"/>
+    <jointpos name="RShoulderPitch" joint="RShoulderPitch"/>
+    <jointpos name="RShoulderRoll" joint="RShoulderRoll"/>
+    <jointpos name="RElbowYaw" joint="RElbowYaw"/>
+    <jointpos name="RElbowRoll" joint="RElbowRoll"/>
+    <jointpos name="RWristYaw" joint="RWristYaw"/>
+    <jointpos name="RHand" joint="RHand"/>
+    <jointpos name="WheelFL" joint="WheelFL"/>
+    <jointpos name="WheelFR" joint="WheelFR"/>
+    <jointpos name="WheelB" joint="WheelB"/>
+    <gyro name="gyro" site="imu"/>
+    <accelerometer name="accelerometer" site="imu"/>
+  </sensor>
+</mujoco>
+

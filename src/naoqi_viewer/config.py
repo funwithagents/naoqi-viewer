@@ -19,8 +19,16 @@ _SCENES_DIR = Path(__file__).parent / "scenes"
 
 type Mode = Literal["mirror", "sim"]
 type Variant = Literal["auto", "placeholder", "aldebaran"]
+# The robots naoqi-viewer draws (model.md), and the world's choice of one: "auto" draws the robot
+# NAOqi names (api.md, Which robot).
+type Robot = Literal["nao", "pepper"]
+type RobotChoice = Literal["auto", "nao", "pepper"]
 MODES: tuple[Mode, ...] = ("mirror", "sim")
 VARIANTS: tuple[Variant, ...] = ("auto", "placeholder", "aldebaran")
+ROBOTS: tuple[Robot, ...] = ("nao", "pepper")
+ROBOT_CHOICES: tuple[RobotChoice, ...] = ("auto", "nao", "pepper")
+# Each robot for people.
+ROBOT_NAMES: dict[Robot, str] = {"nao": "NAO", "pepper": "Pepper"}
 
 # Turns a raw JSON value found at a key path into a field's value, or raises ConfigError.
 type Reader[T] = Callable[[Any, str], T]
@@ -53,6 +61,10 @@ def _as_number(value: Any, key: str) -> float:
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise ConfigError(f"must be a number, got {value!r}", key=key)
     return float(value)
+
+
+def _as_optional_number(value: Any, key: str) -> float | None:
+    return None if value is None else _as_number(value, key)
 
 
 def _as_str(value: Any, key: str) -> str:
@@ -191,6 +203,7 @@ class WorldSettings(JsonConfig):
 
     scene: str = "empty"  # a bundled scene name, or a path to an MJCF file (.xml)
     variant: Variant = "auto"
+    robot: RobotChoice = "auto"  # the robot NAOqi names, or one drawn whatever it says
 
     def __post_init__(self) -> None:
         _require_nonempty(self.scene, "scene")
@@ -205,11 +218,21 @@ class WorldSettings(JsonConfig):
                 f"must be one of {', '.join(map(repr, VARIANTS))}, got {self.variant!r}",
                 key="variant",
             )
+        if self.robot not in ROBOT_CHOICES:
+            raise ConfigError(
+                f"must be one of {', '.join(map(repr, ROBOT_CHOICES))}, got {self.robot!r}",
+                key="robot",
+            )
 
     @classmethod
     def parse(cls, data: Any, path: str) -> Self:
         return _parse_block(
-            cls, data, path, scene=_as_str, variant=_as_choice(VARIANTS)
+            cls,
+            data,
+            path,
+            scene=_as_str,
+            variant=_as_choice(VARIANTS),
+            robot=_as_choice(ROBOT_CHOICES),
         )
 
     def _relative_to(self, directory: Path) -> Self:
@@ -234,7 +257,9 @@ class NaoqiViewerConfig(JsonConfig):
     people_display: bool = (
         False  # NAOqi's people from ALMemory, as markers in the window
     )
-    launch_timeout_s: float = 30.0
+    launch_timeout_s: float = 30.0  # for the window, once the robot is known
+    # How long launch() waits for NAOqi to name its robot (world.robot "auto"); None: no limit.
+    robot_timeout_s: float | None = None
 
     def __post_init__(self) -> None:
         if self.mode not in MODES:
@@ -243,6 +268,8 @@ class NaoqiViewerConfig(JsonConfig):
                 key="mode",
             )
         _require_positive(self.launch_timeout_s, "launch_timeout_s")
+        if self.robot_timeout_s is not None:
+            _require_positive(self.robot_timeout_s, "robot_timeout_s")
         if self.headless and self.mode == "mirror":
             raise ConfigError(
                 "requires mode 'sim': a headless mirror has nothing to show",
@@ -279,6 +306,7 @@ class NaoqiViewerConfig(JsonConfig):
             cameras_mirror=_as_bool,
             people_display=_as_bool,
             launch_timeout_s=_as_number,
+            robot_timeout_s=_as_optional_number,
         )
 
     def _relative_to(self, directory: Path) -> Self:

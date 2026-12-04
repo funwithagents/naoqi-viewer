@@ -48,7 +48,8 @@ def test_check_model_prints_the_report_and_passes(
     assert main(["check-model", url, "--samples", "3", "--seed", "42"]) == 0
     out = capsys.readouterr().out
     assert (
-        f"check-model {url} (virtual, NAOqi unknown version): 3 samples, seed 42" in out
+        f"check-model {url} (virtual, NAOqi unknown version, NAO model): 3 samples, seed 42"
+        in out
     )
     assert "PASS" in out
     assert len(mock.calls_to("angleInterpolation")) == 3
@@ -235,12 +236,40 @@ def test_fetch_meshes_remove(
         def isatty(self) -> bool:
             return True
 
-    monkeypatch.setattr(sys, "stdin", Terminal("yes\n"))
+    monkeypatch.setattr(sys, "stdin", Terminal("yes\nyes\n"))
     assert main(["fetch-meshes"]) == 0
-    assert meshes.installed() is not None
+    assert meshes.installed("nao") is not None
+    assert meshes.installed("pepper") is not None
+    capsys.readouterr()
+    assert main(["fetch-meshes", "--remove", "--robot", "pepper"]) == 0
+    assert capsys.readouterr().out == f"removed {meshes.install_dir('pepper', 'r0')}\n"
+    assert meshes.installed("pepper") is None and meshes.installed("nao") is not None
     assert main(["fetch-meshes", "--remove"]) == 0
     assert capsys.readouterr().out.endswith(f"removed {meshes.data_dir()}\n")
-    assert meshes.installed() is None
+    assert meshes.installed("nao") is None
+
+
+def test_fetch_meshes_for_one_robot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    install_fake_release(tmp_path, monkeypatch)
+
+    class Terminal(io.StringIO):
+        def isatty(self) -> bool:
+            return True
+
+    monkeypatch.setattr(sys, "stdin", Terminal("yes\nyes\n"))
+    assert main(["fetch-meshes", "--robot", "pepper"]) == 0
+    assert meshes.installed("pepper") is not None
+    assert meshes.installed("nao") is None
+    assert "Aldebaran's Pepper meshes?" in capsys.readouterr().out
+
+
+def test_fetch_meshes_archive_needs_a_robot(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    assert main(["fetch-meshes", "--archive", str(tmp_path / "a.zip")]) == 2
+    assert "--archive needs --robot" in capsys.readouterr().err
 
 
 def test_fetch_meshes_remove_takes_no_other_option(capsys: pytest.CaptureFixture[str]):

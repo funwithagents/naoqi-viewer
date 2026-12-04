@@ -9,7 +9,8 @@ from typing import Any, Literal, Protocol
 
 import qi
 
-from naoqi_viewer.model import JOINT_NAMES, NaoPose
+from naoqi_viewer.config import Robot
+from naoqi_viewer.model import NaoPose, robot_for_type
 
 _log = logging.getLogger(__name__)
 
@@ -44,18 +45,29 @@ class TargetInfo:
     url: str
     target: Target
     naoqi_version: str | None
-    robot_type: str | None = None  # RobotConfig/Body/Type: "Nao"
-    robot_version: str | None = None  # RobotConfig/Body/Version: "5.0.0"
+    robot_type: str | None = None  # RobotConfig/Body/Type: "Nao", "Juliette" (a Pepper)
+    robot_version: str | None = None  # RobotConfig/Body/Version: "5.0.0", "1.1.0"
     robot_color: str | None = (
         None  # RobotConfig/Body/Color, else Head/Color: "RedP185C"
     )
 
     @property
+    def robot_kind(self) -> Robot | None:
+        """The robot its type names ("nao", "pepper"), or None when it names none we draw."""
+        return robot_for_type(self.robot_type)
+
+    @property
     def robot(self) -> str | None:
-        """The robot for people: "NAO V5"; None when neither its type nor its version is known."""
+        """The robot for people: "NAO V5", "Pepper (body 1.1.0)"; None when neither its type nor
+        its version is known."""
+        kind = self.robot_kind
+        if kind == "pepper":
+            # A Pepper's body version (1.1.0) isn't the one people call it by (1.8): shown as is.
+            body = f" (body {self.robot_version})" if self.robot_version else ""
+            return f"Pepper{body}"
         parts: list[str] = []
         if self.robot_type is not None:
-            parts.append("NAO" if self.robot_type == "Nao" else self.robot_type)
+            parts.append("NAO" if kind == "nao" else self.robot_type)
         if self.robot_version is not None:
             parts.append(_version_label(self.robot_version))
         return " ".join(parts) or None
@@ -131,6 +143,8 @@ def identify(session: Any, url: str) -> TargetInfo:
         # A plain desktop naoqi-bin has neither service, and no way to ask its version.
         target, version = "virtual", None
     robot_type, robot_version, body_color, head_color = _robot_keys(session)
+    # A Pepper's model file names no colour: both keys hold 0.
+    body_color, head_color = (None if c == "0" else c for c in (body_color, head_color))
     return TargetInfo(
         url,
         target,
@@ -153,6 +167,58 @@ def _robot_keys(session: Any) -> list[str | None]:
     if len(texts) != len(_ROBOT_KEYS):
         return [None] * len(_ROBOT_KEYS)
     return texts
+
+
+def wait_for_target(
+    url: str, *, timeout: float | None = None, cancel: threading.Event | None = None
+) -> TargetInfo:
+    """Wait until NAOqi at `url` answers, and identify it (the viewer then knows which robot to
+    draw). Retries with NaoqiSource's backoff and says so in the log: a warning, then one INFO
+    line per retry. Raises TimeoutError past `timeout` (s; None: no limit), ConnectionError as
+    soon as `cancel` is set."""
+    url = normalize_url(url)
+    deadline = None if timeout is None else time.monotonic() + timeout
+    delay = _RECONNECT_FIRST_DELAY
+    attempt = 0
+    while True:
+        try:
+            session = connect(url, cancel=cancel)
+        except ConnectionError as exc:
+            if cancel is not None and cancel.is_set():
+                raise
+            error = str(exc).removeprefix(f"could not connect to NAOqi at {url}: ")
+        else:
+            try:
+                return identify(session, url)
+            except (RuntimeError, ValueError, IndexError, TypeError) as exc:
+                error = f"it answered, but could not be identified: {exc}"
+            finally:
+                session.close()
+        attempt += 1
+        if deadline is not None and time.monotonic() + delay > deadline:
+            raise TimeoutError(
+                f"no NAOqi at {url} within {timeout:g} s (last error: {error})"
+            )
+        if attempt == 1:
+            _log.warning(
+                "no NAOqi at %s: %s; waiting for it, retrying every %g s at most",
+                url,
+                error,
+                _RECONNECT_MAX_DELAY,
+            )
+        else:
+            _log.info(
+                "still waiting for NAOqi at %s: %s; retrying in %.1f s",
+                url,
+                error,
+                delay,
+            )
+        if cancel is not None:
+            if cancel.wait(delay):
+                raise ConnectionError(f"waiting for NAOqi at {url} was cancelled")
+        else:
+            time.sleep(delay)
+        delay = min(delay * 2, _RECONNECT_MAX_DELAY)
 
 
 class NaoqiSource:
@@ -234,28 +300,19 @@ class NaoqiSource:
     def _poll(self, session: Any) -> None:
         """Poll until close() (returns) or a qi error (raises)."""
         motion = session.service("ALMotion")
+        # Every name goes into the poses: PoseWriter ignores (and logs once) those its model
+        # doesn't know, so one source serves either robot.
         names = list(motion.getBodyNames("Body"))
-        unknown = [name for name in names if name not in JOINT_NAMES]
-        if unknown:
-            _log.info(
-                "ignoring body names unknown to the model: %s", ", ".join(unknown)
-            )
-        known = [(i, name) for i, name in enumerate(names) if name in JOINT_NAMES]
-        known_names = [name for _, name in known]
 
         due = time.monotonic()
         while not self._stop.is_set():
             measured = motion.getAngles("Body", True)
             torso = motion.getTransform("Torso", _FRAME_WORLD, True)
-            pose = NaoPose.from_naoqi(
-                known_names, [measured[i] for i, _ in known], torso
-            )
+            pose = NaoPose.from_naoqi(names, measured, torso)
             commanded = None
             if self._commanded:
                 angles = motion.getAngles("Body", False)
-                commanded = NaoPose.from_naoqi(
-                    known_names, [angles[i] for i, _ in known], torso
-                )
+                commanded = NaoPose.from_naoqi(names, angles, torso)
             self._publish(pose, commanded)
             # Ticks are due on a fixed schedule, so sleep overshoot doesn't lower the rate. After an
             # overrun the next tick starts at once and the schedule restarts from now: no catching up.

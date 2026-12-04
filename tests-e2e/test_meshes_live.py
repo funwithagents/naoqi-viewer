@@ -12,22 +12,35 @@ import pytest
 from support import require_meshes
 
 from naoqi_viewer import meshes
-from naoqi_viewer.model import TOUCH_ZONES, NaoPose, PoseWriter, load_world
+from naoqi_viewer.config import Robot
+from naoqi_viewer.model import ROBOTS, NaoPose, PoseWriter, load_world
 
-STANDING = NaoPose(
-    angles={"LShoulderPitch": 1.4, "RShoulderPitch": 1.4, "LHand": 0.5, "RHand": 0.5},
-    torso_pos=(0.0, 0.0, 0.3332),
-    torso_quat=(1.0, 0.0, 0.0, 0.0),
-)
+# Each robot standing, arms down, seen from the front: torso height, camera look-at and distance.
+STANDING: dict[Robot, tuple[float, float, float]] = {
+    "nao": (0.3332, 0.3, 1.0),
+    "pepper": (0.82, 0.7, 2.0),
+}
+robots = pytest.mark.parametrize("robot", list(ROBOTS))
 
 
-def render(model: mujoco.MjModel) -> np.ndarray:
+def render(model: mujoco.MjModel, robot: Robot = "nao") -> np.ndarray:
     """The robot seen from the front and a little above, 320×240."""
+    height, lookat, distance = STANDING[robot]
     data = mujoco.MjData(model)
-    PoseWriter(model).apply(data, STANDING)
+    pose = NaoPose(
+        angles={
+            "LShoulderPitch": 1.4,
+            "RShoulderPitch": 1.4,
+            "LHand": 0.5,
+            "RHand": 0.5,
+        },
+        torso_pos=(0.0, 0.0, height),
+        torso_quat=(1.0, 0.0, 0.0, 0.0),
+    )
+    PoseWriter(model).apply(data, pose)
     camera = mujoco.MjvCamera()
-    camera.lookat[:] = (0.0, 0.0, 0.3)
-    camera.distance, camera.azimuth, camera.elevation = 1.0, 180.0, -15.0
+    camera.lookat[:] = (0.0, 0.0, lookat)
+    camera.distance, camera.azimuth, camera.elevation = distance, 180.0, -15.0
     try:
         renderer = mujoco.Renderer(model, 240, 320)
     except Exception as exc:  # noqa: BLE001
@@ -41,28 +54,30 @@ def render(model: mujoco.MjModel) -> np.ndarray:
         renderer.close()
 
 
-def test_every_table_body_carries_an_aldebaran_mesh():
-    require_meshes()
-    model = load_world(variant="aldebaran")
+@robots
+def test_every_table_body_carries_an_aldebaran_mesh(robot: Robot):
+    require_meshes(robot)
+    model = load_world(variant="aldebaran", robot=robot)
     bodies = {
         mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, model.geom_bodyid[g])
         for g in range(model.ngeom)
         if model.geom_group[g] == 1 and model.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH
     }
-    assert bodies == {v.body for v in meshes.visual_table()}
+    assert bodies == {v.body for v in meshes.visual_table(robot)}
 
 
-def test_the_meshes_render_and_differ_from_the_placeholder():
-    require_meshes()
-    aldebaran = render(load_world(variant="aldebaran"))
-    placeholder = render(load_world(variant="placeholder"))
+@robots
+def test_the_meshes_render_and_differ_from_the_placeholder(robot: Robot):
+    require_meshes(robot)
+    aldebaran = render(load_world(variant="aldebaran", robot=robot), robot)
+    placeholder = render(load_world(variant="placeholder", robot=robot), robot)
     assert aldebaran.std() > 10  # not blank
     changed = np.abs(aldebaran.astype(int) - placeholder.astype(int)).sum(axis=2) > 30
     assert changed.mean() > 0.02
 
 
 def test_the_robot_colour_paints_the_real_atlas():
-    require_meshes()
+    require_meshes("nao")  # a NAO's coloured parts: a Pepper is white
     model = load_world(variant="aldebaran")
     painter = meshes.ShellPainter.find(model)
     assert painter is not None, "the atlas's coloured-part swatch was not found"
@@ -80,14 +95,15 @@ def test_the_robot_colour_paints_the_real_atlas():
     assert near_red(painted) > 0.01
 
 
-def test_every_touch_zone_sits_on_its_mesh():
-    require_meshes()
-    model = load_world(variant="aldebaran")
+@robots
+def test_every_touch_zone_sits_on_its_mesh(robot: Robot):
+    require_meshes(robot)
+    model = load_world(variant="aldebaran", robot=robot)
     data = mujoco.MjData(model)
     mujoco.mj_kinematics(model, data)
     visuals = np.array([0, 1, 0, 0, 0, 0], dtype=np.uint8)
     hit = np.zeros(1, dtype=np.int32)
-    for name in TOUCH_ZONES:
+    for name in ROBOTS[robot].touch_zones:
         zone = model.geom(name).id
         rotation = data.geom_xmat[zone].reshape(3, 3)
         box = model.geom_type[zone] == mujoco.mjtGeom.mjGEOM_BOX

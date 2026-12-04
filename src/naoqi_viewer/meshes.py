@@ -1,8 +1,9 @@
-"""Aldebaran's NAO meshes: the license-gated fetch of naoqi-meshes' archive, and loading them.
+"""Aldebaran's robot meshes: the license-gated fetch of naoqi-meshes' archives, and loading them.
 
 The meshes are CC BY-NC-ND 4.0 and never ship with naoqi-viewer. funwithagents/naoqi-meshes
-publishes them converted to OBJ and PNG, in an encrypted zip that `fetch` unlocks only
-after the user types `yes`. Everything lands in the user data directory, never in the tree.
+publishes them converted to OBJ and PNG, one encrypted zip per robot, that `fetch` unlocks only
+after the user has typed `yes` twice: once to read the license, once to accept it. Everything
+lands in the user data directory, never in the tree.
 """
 
 import hashlib
@@ -11,8 +12,10 @@ import json
 import os
 import shutil
 import tempfile
+import textwrap
 import urllib.request
 import zipfile
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -22,23 +25,33 @@ import mujoco
 import numpy as np
 import platformdirs
 
-# The pinned naoqi-meshes release (tag r<N>) of the V40 meshes, the ones the V5 URDF uses.
-# Releases are immutable: a new one reaches users only by bumping these two pins.
-MESH_SET = "V40"
+from naoqi_viewer.config import ROBOT_NAMES, ROBOTS, Robot
+
+# The pinned naoqi-meshes release (tag r<N>): one archive per robot's mesh set. Releases are
+# immutable: a new one reaches users only by bumping these pins. r1 has the NAO's meshes only;
+# the Pepper's come with r2, pinned once published.
 RELEASE: str | None = "r1"
-ARCHIVE_SHA256: str | None = (
-    "905c12effaf6daa83947b7625d89b7bf82558b5052d197e96aec1c4684be8371"
-)
-# The CC BY-NC-ND 4.0 text, byte for byte ros-naoqi/nao_meshes's LICENSE.
+MESH_SETS: Mapping[Robot, str] = {"nao": "V40", "pepper": "pepper-1.0"}
+ARCHIVE_SHA256: dict[Robot, str | None] = {
+    "nao": "905c12effaf6daa83947b7625d89b7bf82558b5052d197e96aec1c4684be8371",
+    "pepper": None,
+}
+# The CC BY-NC-ND 4.0 text, byte for byte ros-naoqi/nao_meshes's and ros-naoqi/pepper_meshes's.
 LICENSE_SHA256 = "993af1e3328c63ad28770c756d6133fcf2f76d5e48c4a0bf6720057b3d872310"
 # A gate, not a secret: the archive is opened only after the user's typed `yes`.
 _PASSWORD = b"naoqi-meshes:cc-by-nc-nd-4.0:accepted"
 _REPOSITORY = "https://github.com/funwithagents/naoqi-meshes"
 MANIFEST_FORMAT = 1
 
-_TABLE_PATH = Path(__file__).parent / "models" / "aldebaran_visuals.json"
+_MODELS_DIR = Path(__file__).parent / "models"
 _DOWNLOAD_TIMEOUT_S = 60
-_PROMPT = "Type yes to accept the license and download the meshes: "
+PROMPT_CONTINUE = "Type yes to continue to the license, or anything else to cancel: "
+PROMPT_ACCEPT = "Type yes to accept and download them, or anything else to cancel: "
+_LICENSE_WIDTH = 100  # columns at most, however wide the terminal
+_NOT_ACCEPTED = (
+    "license not accepted; nothing was downloaded. "
+    "naoqi-viewer keeps drawing its own robot shapes"
+)
 
 
 class MeshesError(Exception):
@@ -47,7 +60,7 @@ class MeshesError(Exception):
 
 @dataclass(frozen=True)
 class Visual:
-    """One entry of the Aldebaran visual table: a URDF visual mesh and where it sits."""
+    """One entry of a robot's Aldebaran visual table: a URDF visual mesh and where it sits."""
 
     body: str
     mesh: (
@@ -58,9 +71,15 @@ class Visual:
     scale: tuple[float, float, float]
 
 
-def visual_table() -> list[Visual]:
-    """The committed table of Aldebaran visuals, in the URDF's link order."""
-    entries = json.loads(_TABLE_PATH.read_text(encoding="utf-8"))
+def visual_class(robot: Robot) -> str:
+    """The default class of a robot's placeholder visuals, which the meshes replace."""
+    return f"{robot}_visual"
+
+
+def visual_table(robot: Robot = "nao") -> list[Visual]:
+    """A robot's committed table of Aldebaran visuals, in its URDF's link order."""
+    path = _MODELS_DIR / f"{robot}_visuals.json"
+    entries = json.loads(path.read_text(encoding="utf-8"))
     return [
         Visual(
             body=e["body"],
@@ -74,29 +93,36 @@ def visual_table() -> list[Visual]:
 
 
 def data_dir() -> Path:
-    """Where every release is installed: <user data dir>/meshes."""
+    """Where every robot's meshes are installed: <user data dir>/meshes."""
     return Path(platformdirs.user_data_dir("naoqi-viewer")) / "meshes"
 
 
-def archive_name(release: str) -> str:
+def archive_name(robot: Robot, release: str) -> str:
     """The archive's stem, which is also its top folder: naoqi-meshes-V40-r1."""
-    return f"naoqi-meshes-{MESH_SET}-{release}"
+    return f"naoqi-meshes-{MESH_SETS[robot]}-{release}"
 
 
-def install_dir(release: str) -> Path:
-    """Where a release is installed: <user data dir>/meshes/V40-r1."""
-    return data_dir() / f"{MESH_SET}-{release}"
+def install_dir(robot: Robot, release: str) -> Path:
+    """Where a robot's meshes of a release are installed: <user data dir>/meshes/V40-r1."""
+    return data_dir() / f"{MESH_SETS[robot]}-{release}"
 
 
-def archive_url(release: str) -> str:
-    return f"{_REPOSITORY}/releases/download/{release}/{archive_name(release)}.zip"
+def archive_url(robot: Robot, release: str) -> str:
+    return (
+        f"{_REPOSITORY}/releases/download/{release}/{archive_name(robot, release)}.zip"
+    )
 
 
 def license_url(release: str) -> str:
     return f"{_REPOSITORY}/releases/download/{release}/LICENSE"
 
 
-def load_manifest(directory: Path) -> dict[str, Any]:
+def published(robot: Robot) -> bool:
+    """Whether the pinned release has an archive of this robot's meshes."""
+    return RELEASE is not None and ARCHIVE_SHA256[robot] is not None
+
+
+def load_manifest(directory: Path, robot: Robot = "nao") -> dict[str, Any]:
     """Read and check an unlocked archive's manifest.json; raises MeshesError."""
     try:
         manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
@@ -107,7 +133,7 @@ def load_manifest(directory: Path) -> dict[str, Any]:
             f"manifest format {manifest.get('format')!r} is not {MANIFEST_FORMAT}; "
             "this naoqi-viewer can't read that naoqi-meshes release"
         )
-    missing = sorted({v.mesh for v in visual_table()} - set(manifest["meshes"]))
+    missing = sorted({v.mesh for v in visual_table(robot)} - set(manifest["meshes"]))
     if missing:
         raise MeshesError(f"the archive lacks meshes: {', '.join(missing)}")
     for parts in manifest["meshes"].values():
@@ -129,15 +155,16 @@ def _manifest_files(manifest: dict[str, Any]) -> set[str]:
     return files
 
 
-def installed(release: str | None = None) -> Path | None:
-    """The install directory of `release` (default: the pinned one) when complete, else None."""
+def installed(robot: Robot = "nao", release: str | None = None) -> Path | None:
+    """The install directory of a robot's meshes from `release` (default: the pinned one) when
+    complete, else None."""
     release = release or RELEASE
     if release is None:
         return None
-    directory = install_dir(release)
+    directory = install_dir(robot, release)
     try:
         json.loads((directory / "ACCEPTANCE.json").read_text(encoding="utf-8"))
-        manifest = load_manifest(directory)
+        manifest = load_manifest(directory, robot)
     except (OSError, ValueError, MeshesError):
         return None
     if not all((directory / f).is_file() for f in _manifest_files(manifest)):
@@ -145,13 +172,19 @@ def installed(release: str | None = None) -> Path | None:
     return directory
 
 
-def remove() -> Path | None:
-    """Delete every installed release; returns the directory removed, or None if none."""
-    directory = data_dir()
-    if not directory.exists():
-        return None
-    shutil.rmtree(directory)
-    return directory
+def remove(robot: Robot | None = None) -> list[Path]:
+    """Delete installed meshes, every release: one robot's, or every robot's (the whole meshes
+    directory). Returns what was removed, empty when nothing was installed."""
+    root = data_dir()
+    if robot is None:
+        if not root.exists():
+            return []
+        shutil.rmtree(root)
+        return [root]
+    removed = sorted(root.glob(f"{MESH_SETS[robot]}-r*")) if root.exists() else []
+    for directory in removed:
+        shutil.rmtree(directory)
+    return removed
 
 
 def _download(url: str) -> bytes:
@@ -166,31 +199,84 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _notice(release: str) -> str:
+def _names(robots: Iterable[Robot]) -> str:
+    """ "NAO", "NAO and Pepper"."""
+    names = [ROBOT_NAMES[r] for r in robots]
+    return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+
+
+def _explanation(robots: list[Robot], release: str) -> str:
+    """Step 1: what this is, with no license text."""
+    width = max(len(ROBOT_NAMES[r]) for r in robots)
+    rows = [
+        f"{ROBOT_NAMES[r]:<{width}}  naoqi-meshes {MESH_SETS[r]} {release}"
+        for r in robots
+    ]
+    rows[0] += f"     from {_REPOSITORY.removeprefix('https://')}"
+    downloads = ("\n" + " " * 16).join(rows)
     return (
-        f"naoqi-viewer will download Aldebaran's NAO meshes ({archive_name(release)}) from\n"
-        f"  {archive_url(release)}\n"
-        "They are Aldebaran's work, licensed under Creative Commons\n"
-        "Attribution-NonCommercial-NoDerivatives 4.0 (CC BY-NC-ND 4.0): NON-COMMERCIAL use only.\n"
-        "naoqi-viewer's Apache-2.0 license does not cover them. The license text follows.\n"
+        "Aldebaran's robot meshes (optional)\n"
+        "\n"
+        "naoqi-viewer draws its own simple robot shapes. These optional meshes replace them with\n"
+        "Aldebaran's real look. naoqi-viewer works fully without them.\n"
+        "\n"
+        f"  To download:  {downloads}\n"
+        f"  Install to:   {data_dir()}\n"
+        "\n"
+        "The meshes are Aldebaran's work. They are not covered by naoqi-viewer's Apache-2.0\n"
+        "license, but by their own: Creative Commons BY-NC-ND 4.0. In short:\n"
+        "  ✓ use the meshes on your own machine, for non-commercial purposes only\n"
+        "  ✗ not use them commercially\n"
+        "  ✗ not share modified versions or files made from them\n"
+        "  ✓ credit Aldebaran (the viewer shows the credit whenever the meshes are drawn)\n"
+        "\n"
+        "To install them you must read and accept that license. Next, its full text is shown,\n"
+        "and you will be asked to accept it.\n"
+        "\n"
     )
 
 
-def _accept(stdin: TextIO, stdout: TextIO) -> None:
-    if not stdin.isatty():
-        raise MeshesError(
-            "fetch-meshes needs an interactive terminal: the license must be accepted by typing yes"
+def wrap_license(text: str, width: int) -> str:
+    """The license for display: each line wrapped to `width`, its indent kept on the lines it
+    wraps onto. The text itself, which the hash pins, is not changed."""
+    lines: list[str] = []
+    for line in text.splitlines():
+        indent = line[: len(line) - len(line.lstrip())]
+        if len(line) <= width or not line.strip():
+            lines.append(line.rstrip())
+            continue
+        lines += textwrap.wrap(
+            line.strip(),
+            width=width,
+            initial_indent=indent,
+            subsequent_indent=indent,
+            break_on_hyphens=False,
         )
-    stdout.write(_PROMPT)
+    return "\n".join(lines)
+
+
+def _license_screen(text: str, width: int) -> str:
+    title = (
+        "──── Aldebaran's license for the meshes (CC BY-NC-ND 4.0), as published ────"
+    )
+    return f"{title}\n\n{wrap_license(text, width).strip()}\n\n──── End of license ────\n\n"
+
+
+def _ask(stdin: TextIO, stdout: TextIO, prompt: str) -> None:
+    """One typed `yes`, in full: anything else (EOF included) cancels."""
+    stdout.write(prompt)
     stdout.flush()
-    answer = stdin.readline()
-    if answer.strip() != "yes":
-        raise MeshesError("license not accepted; nothing was downloaded")
+    if stdin.readline().strip() != "yes":
+        raise MeshesError(_NOT_ACCEPTED)
 
 
-def _unlock(data: bytes, release: str, into: Path) -> None:
+def _terminal_width() -> int:
+    return min(shutil.get_terminal_size((_LICENSE_WIDTH, 24)).columns, _LICENSE_WIDTH)
+
+
+def _unlock(data: bytes, top: str, into: Path) -> None:
     """Extract the archive's top folder (naoqi-meshes-V40-r1/) into `into`, refusing escapes."""
-    root = PurePosixPath(archive_name(release))
+    root = PurePosixPath(top)
     target = into.resolve()
     with tempfile.TemporaryFile() as raw:
         raw.write(data)
@@ -222,43 +308,28 @@ def _unlock(data: bytes, release: str, into: Path) -> None:
                     raise MeshesError(f"cannot unlock the archive: {exc}") from None
 
 
-def fetch(
-    *, archive: Path | None = None, force: bool = False, stdin: TextIO, stdout: TextIO
-) -> Path:
-    """Run fetch-meshes: license, typed `yes`, download, unlock. Returns the install directory."""
-    release = RELEASE
-    if release is None or ARCHIVE_SHA256 is None:
-        raise MeshesError(
-            "no naoqi-meshes release is pinned in this naoqi-viewer yet; the meshes can't be fetched"
-        )
-    present = installed(release)
-    if present is not None and not force:
-        stdout.write(f"Aldebaran's meshes are already installed in {present}\n")
-        return present
-
-    stdout.write(_notice(release))
-    license_text = _download(license_url(release))
-    if _sha256(license_text) != LICENSE_SHA256:
-        raise MeshesError(
-            f"the license text at {license_url(release)} doesn't match the pinned SHA-256"
-        )
-    stdout.write(license_text.decode("utf-8", errors="replace").rstrip() + "\n\n")
-    _accept(stdin, stdout)
-
-    data = archive.read_bytes() if archive else _download(archive_url(release))
+def _install(robot: Robot, release: str, archive: Path | None) -> Path:
+    """Download (or read), check, unlock and record one robot's archive, then move it into
+    place and remove that mesh set's installs from other releases."""
+    expected = ARCHIVE_SHA256[robot]
+    assert expected is not None  # fetch only installs published robots
+    url = archive_url(robot, release)
+    data = archive.read_bytes() if archive else _download(url)
     archive_sha256 = _sha256(data)
-    if archive_sha256 != ARCHIVE_SHA256:
-        raise MeshesError("the mesh archive doesn't match the pinned SHA-256")
-
+    if archive_sha256 != expected:
+        raise MeshesError(
+            f"the {ROBOT_NAMES[robot]} mesh archive doesn't match the pinned SHA-256"
+        )
     root = data_dir()
     root.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix=f".{release}-", dir=root))
+    staging = Path(tempfile.mkdtemp(prefix=f".{MESH_SETS[robot]}-{release}-", dir=root))
     try:
-        _unlock(data, release, staging)
-        load_manifest(staging)
+        _unlock(data, archive_name(robot, release), staging)
+        load_manifest(staging, robot)
         accepted = {
             "accepted_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "release": release,
+            "mesh_set": MESH_SETS[robot],
             "license_sha256": LICENSE_SHA256,
             "archive_sha256": archive_sha256,
             "naoqi_viewer_version": importlib.metadata.version("naoqi-viewer"),
@@ -266,35 +337,116 @@ def fetch(
         (staging / "ACCEPTANCE.json").write_text(
             json.dumps(accepted, indent=2) + "\n", encoding="utf-8"
         )
-        final = install_dir(release)
+        final = install_dir(robot, release)
         if final.exists():
             shutil.rmtree(final)
         os.replace(staging, final)
     finally:
         if staging.exists():
             shutil.rmtree(staging)
-    stdout.write(f"Installed Aldebaran's meshes in {final}\n")
+    for old in root.glob(f"{MESH_SETS[robot]}-r*"):
+        if old != final and old.is_dir():
+            shutil.rmtree(old)
     return final
 
 
-def apply_visuals(spec: mujoco.MjSpec, directory: Path) -> None:
-    """Swap the placeholder visuals of a nao.xml spec for the installed Aldebaran meshes."""
-    manifest = load_manifest(directory)
+def fetch(
+    *,
+    robots: Iterable[Robot] | None = None,
+    archive: Path | None = None,
+    force: bool = False,
+    stdin: TextIO,
+    stdout: TextIO,
+) -> dict[Robot, Path]:
+    """Run fetch-meshes: the two typed `yes`, then each robot's download and unlock.
+
+    `robots` defaults to every robot. A robot already installed is left out unless `force`, a
+    robot whose archive isn't published is left out with a line. Returns each robot's install
+    directory, those already there included.
+    """
+    release = RELEASE
+    if release is None:
+        raise MeshesError(
+            "no naoqi-meshes release is pinned in this naoqi-viewer yet; the meshes can't be fetched"
+        )
+    wanted = list(ROBOTS if robots is None else dict.fromkeys(robots))
+    if archive is not None and len(wanted) != 1:
+        raise MeshesError(
+            "--archive needs --robot: an archive holds one robot's meshes"
+        )
+    results: dict[Robot, Path] = {}
+    to_fetch: list[Robot] = []
+    for robot in wanted:
+        name = ROBOT_NAMES[robot]
+        if not published(robot):
+            stdout.write(
+                f"No {name} meshes are published for this naoqi-viewer yet "
+                f"(naoqi-meshes {release}).\n"
+            )
+            continue
+        present = installed(robot, release)
+        if present is not None and not force:
+            stdout.write(
+                f"Aldebaran's {name} meshes are already installed in {present}\n"
+            )
+            results[robot] = present
+            continue
+        to_fetch.append(robot)
+    if not to_fetch:
+        return results
+    if not stdin.isatty():
+        raise MeshesError(
+            "fetch-meshes needs an interactive terminal: the license must be accepted by typing yes"
+        )
+
+    stdout.write("\n" + _explanation(to_fetch, release))
+    _ask(stdin, stdout, PROMPT_CONTINUE)
+    license_text = _download(license_url(release))
+    if _sha256(license_text) != LICENSE_SHA256:
+        raise MeshesError(
+            f"the license text at {license_url(release)} doesn't match the pinned SHA-256"
+        )
+    text = license_text.decode("utf-8", errors="replace")
+    stdout.write("\n" + _license_screen(text, _terminal_width()))
+    stdout.write(
+        f"Do you accept this license (CC BY-NC-ND 4.0) for Aldebaran's "
+        f"{_names(to_fetch)} meshes?\n"
+    )
+    _ask(stdin, stdout, PROMPT_ACCEPT)
+
+    failures: list[str] = []
+    for robot in to_fetch:
+        name = ROBOT_NAMES[robot]
+        try:
+            results[robot] = _install(robot, release, archive)
+        except MeshesError as exc:
+            failures.append(f"{name}: {exc}")
+            continue
+        stdout.write(f"Installed Aldebaran's {name} meshes in {results[robot]}\n")
+    if failures:
+        raise MeshesError("; ".join(failures))
+    return results
+
+
+def apply_visuals(spec: mujoco.MjSpec, directory: Path, robot: Robot = "nao") -> None:
+    """Swap a robot's placeholder visuals in its model spec for its installed Aldebaran meshes."""
+    manifest = load_manifest(directory, robot)
     textures: set[str] = (
         set()
     )  # one texture per PNG: every textured part of r1 shares the atlas
-    for geom in [g for g in spec.geoms if g.classname.name == "nao_visual"]:
+    placeholder = visual_class(robot)
+    for geom in [g for g in spec.geoms if g.classname.name == placeholder]:
         spec.delete(geom)
-    visual_class = spec.find_default("nao_visual")
-    for visual in visual_table():
+    default = spec.find_default(placeholder)
+    for visual in visual_table(robot):
         body = spec.body(visual.body)
         for index, part in enumerate(manifest["meshes"][visual.mesh]):
             name = f"aldebaran_{visual.body}_{index}"
             mesh = spec.add_mesh(
                 name=name, file=str(directory / part["obj"]), scale=list(visual.scale)
             )
-            # Visual only: the bodies' inertia comes from nao.xml, and a thin shell needs
-            # no closed volume to compile.
+            # Visual only: the bodies' inertia comes from the robot's model, and a thin shell
+            # needs no closed volume to compile.
             mesh.inertia = mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL
             material = spec.add_material(name=name)
             if part.get("texture"):
@@ -310,7 +462,7 @@ def apply_visuals(spec: mujoco.MjSpec, directory: Path) -> None:
             else:
                 material.rgba = list(part["rgba"])
             body.add_geom(
-                default=visual_class,
+                default=default,
                 name=name,
                 type=mujoco.mjtGeom.mjGEOM_MESH,
                 meshname=name,

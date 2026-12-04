@@ -27,6 +27,7 @@ from naoqi_viewer.viewer import (
     KEY_TOGGLE_MIRROR,
     KEY_TOGGLE_STATUS,
     ViewerState,
+    attribution,
     run_headless,
 )
 
@@ -201,6 +202,35 @@ def test_status_names_the_robot(
     left, right = status_lines(state)
     assert left.splitlines()[2] == "robot"
     assert right.splitlines()[2] == line
+
+
+def test_a_robot_other_than_the_one_drawn_is_said(world: mujoco.MjModel):
+    # The window draws a NAO; NAOqi now names a Pepper (a robot switched at the same address).
+    source = FakeSource(
+        info=TargetInfo(
+            "tcp://robot.local:9559", "real", "2.5.10.7", "Juliette", "1.1.0"
+        )
+    )
+    state = ViewerState(world, source, robot="nao")
+    left, right = status_lines(state)
+    assert left.splitlines()[3] == "connected to a Pepper"
+    assert right.splitlines()[3] == "this window draws a NAO, reopen the viewer"
+    assert right.splitlines()[2] == "Pepper (body 1.1.0)"
+
+    # The robot drawn: no such line; nor for a type naoqi-viewer doesn't draw.
+    for robot_type in ("Nao", None, "Romeo"):
+        source.info = TargetInfo(
+            "tcp://robot.local:9559", "real", "2.1.4.13", robot_type, "5.0.0"
+        )
+        left, _ = status_lines(state)
+        assert not any(line.startswith("connected to") for line in left.splitlines())
+
+
+def test_the_attribution_names_the_robot_drawn():
+    assert (
+        attribution("nao") == ATTRIBUTION == "NAO meshes © Aldebaran, CC BY-NC-ND 4.0"
+    )
+    assert attribution("pepper") == "Pepper meshes © Aldebaran, CC BY-NC-ND 4.0"
 
 
 def test_the_shell_colour_follows_the_robot(world: mujoco.MjModel):

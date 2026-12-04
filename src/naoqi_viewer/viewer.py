@@ -19,8 +19,9 @@ from naoqi_viewer.cameras import (
     placeholder,
     resample_nearest,
 )
+from naoqi_viewer.config import ROBOT_NAMES, Robot
 from naoqi_viewer.meshes import ShellPainter, shell_color
-from naoqi_viewer.model import PoseWriter
+from naoqi_viewer.model import ROBOTS, PoseWriter
 from naoqi_viewer.people import (
     PERSON_RADIUS,
     PeopleReader,
@@ -31,7 +32,14 @@ from naoqi_viewer.source import PoseSource, Sample
 
 STALE_AFTER = 0.5  # s of data age before the overlay reads STALE
 FRAME_PERIOD = 1.0 / 60
-ATTRIBUTION = "NAO meshes © Aldebaran, CC BY-NC-ND 4.0"
+
+
+def attribution(robot: Robot) -> str:
+    """The credit the window shows while a robot's Aldebaran meshes are drawn."""
+    return f"{ROBOT_NAMES[robot]} meshes © Aldebaran, CC BY-NC-ND 4.0"
+
+
+ATTRIBUTION = attribution("nao")
 GHOST_RGBA = (0.35, 0.65, 1.0, 0.3)
 GHOST_MIN_OFFSET = 0.001  # m: closer bodies get no ghost
 GHOST_MIN_TURN = 0.025  # Frobenius distance between rotations, about 0.5°
@@ -65,6 +73,7 @@ class ViewerState:
         model: mujoco.MjModel,
         source: PoseSource,
         *,
+        robot: Robot = "nao",
         ghost: bool = False,
         attribution: str | None = None,
         cameras: ImageSource | None = None,
@@ -73,6 +82,9 @@ class ViewerState:
         shell: ShellPainter | None = None,
     ) -> None:
         self.model = model
+        self.robot: Robot = (
+            robot  # the robot the model draws, fixed for the window's life
+        )
         self._people = people
         self._shell = shell
         self._repainted: tuple[
@@ -274,6 +286,13 @@ class ViewerState:
                 f"{self._source.rate():.0f} Hz",
                 age,
             ]
+            named = info.robot_kind
+            if named is not None and named != self.robot:
+                labels.insert(3, f"connected to a {ROBOT_NAMES[named]}")
+                values.insert(
+                    3,
+                    f"this window draws a {ROBOT_NAMES[self.robot]}, reopen the viewer",
+                )
         if self._cameras is not None:
             for camera in CAMERA_NAMES:
                 image = self._cameras.latest(camera)
@@ -310,6 +329,7 @@ def run(
     model: mujoco.MjModel,
     source: PoseSource,
     *,
+    robot: Robot = "nao",
     ghost: bool = False,
     attribution: str | None = None,
     cameras: ImageSource | None = None,
@@ -331,6 +351,7 @@ def run(
     state = ViewerState(
         model,
         source,
+        robot=robot,
         ghost=ghost,
         attribution=attribution,
         cameras=cameras,
@@ -348,7 +369,7 @@ def run(
         with handle.lock():
             handle.cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
             handle.cam.trackbodyid = model.body("torso").id
-            handle.cam.distance = 1.3
+            handle.cam.distance = ROBOTS[robot].view_distance
             handle.cam.azimuth = 150
             handle.cam.elevation = -15
         ticks = _Ticks(stop)
@@ -391,6 +412,7 @@ def run_headless(
     model: mujoco.MjModel,
     source: PoseSource,
     *,
+    robot: Robot = "nao",
     shell: ShellPainter | None = None,
     on_frame: FrameHook | None = None,
     stop: threading.Event | None = None,
@@ -402,7 +424,7 @@ def run_headless(
     """
     stop = stop or threading.Event()
     # The offscreen renderers notice the painter's version themselves (viewer_process.py).
-    state = ViewerState(model, source, shell=shell)
+    state = ViewerState(model, source, robot=robot, shell=shell)
     ticks = _Ticks(stop)
     while not stop.is_set():
         state.update()

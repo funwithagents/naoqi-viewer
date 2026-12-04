@@ -7,7 +7,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from naoqi_viewer.client import LaunchError, NaoqiViewer
-from naoqi_viewer.config import ConfigError
+from naoqi_viewer.config import ROBOTS, ConfigError
 
 _EXIT_FAILURE = 1
 _EXIT_USAGE = 2
@@ -29,7 +29,7 @@ def _positive[T: (int, float)](kind: Callable[[str], T]) -> Callable[[str], T]:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="naoqi-viewer", description="MuJoCo viewer for NAO."
+        prog="naoqi-viewer", description="MuJoCo viewer for NAO and Pepper."
     )
     verbosity = parser.add_mutually_exclusive_group()
     verbosity.add_argument(
@@ -66,7 +66,12 @@ def _parser() -> argparse.ArgumentParser:
 
     fetch = commands.add_parser(
         "fetch-meshes",
-        help="install Aldebaran's NAO meshes (CC BY-NC-ND 4.0, non-commercial) after a license prompt",
+        help="install Aldebaran's robot meshes (CC BY-NC-ND 4.0, non-commercial) after a license prompt",
+    )
+    fetch.add_argument(
+        "--robot",
+        choices=ROBOTS,
+        help="only this robot's meshes (default: every robot's)",
     )
     fetch.add_argument(
         "--archive",
@@ -135,12 +140,22 @@ def _fetch_meshes(args: argparse.Namespace) -> int:
         if args.archive or args.force:
             _error("--remove takes neither --archive nor --force")
             return _EXIT_USAGE
-        removed = meshes.remove()
-        print(f"removed {removed}" if removed else "nothing installed")
+        removed = meshes.remove(args.robot)
+        for directory in removed:
+            print(f"removed {directory}")
+        if not removed:
+            print("nothing installed")
         return 0
+    if args.archive and not args.robot:
+        _error("--archive needs --robot: an archive holds one robot's meshes")
+        return _EXIT_USAGE
     try:
         meshes.fetch(
-            archive=args.archive, force=args.force, stdin=sys.stdin, stdout=sys.stdout
+            robots=None if args.robot is None else [args.robot],
+            archive=args.archive,
+            force=args.force,
+            stdin=sys.stdin,
+            stdout=sys.stdout,
         )
     except (meshes.MeshesError, OSError) as exc:
         _error(exc)
