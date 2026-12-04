@@ -42,7 +42,7 @@ A release `r<N>` of `funwithagents/naoqi-meshes` holds **the meshes of every rob
 
 Releases are immutable. naoqi-viewer pins one tag, `meshes.RELEASE`, each robot's mesh set (`meshes.MESH_SETS: Mapping[Robot, str]`) and the SHA-256 of each robot's archive in that release (`meshes.ARCHIVE_SHA256: dict[Robot, str | None]`, `None` for a robot the release has no archive of; `meshes.published(robot)` says which). A new release reaches users only through a naoqi-viewer change that bumps the pins; after a bump, each robot's meshes are fetched again once.
 
-- **`r1`** has the NAO's `V40` only. **`r2`** has both: `V40` rebuilt (the same meshes, under the new release's name) and `pepper-1.0`. Until `r2` is published, `RELEASE` is `r1` and the Pepper's hash is `None`: the Pepper draws its placeholder, and fetching its meshes says that none are published for this naoqi-viewer yet.
+- **`r1`** has the NAO's `V40` only. **`r2`** has both: `V40` rebuilt (the same meshes, under the new release's name) and `pepper-1.0`. A robot whose hash is `None` (the Pepper, while `r1` was pinned) draws its placeholder, and fetching its meshes says that none are published for this naoqi-viewer yet.
 
 ### Location
 
@@ -174,6 +174,4 @@ There is no command to export the meshes or a model that includes them, and no c
 
 1. **The colour names**: only `RedP185C` has been read on a real robot. A real robot that reports another name confirms or extends the list; the colour-word rule covers it meanwhile. A V4 or V5 that reports no colour (an older system) shows its version's usual colour. Only orange is a Pantone colour as printed (light blue starts from one); the other RGB values are matched by eye to photographs, and a better reference can replace them.
 
-2. **The Pepper's meshes**: built from Aldebaran's 2016 installer, which naoqi-meshes runs the way it runs the NAO's; whether its DAEs are textured or flat-coloured, and how the atlas looks, is known once `r2` is built.
-
-The pinned release is `r1`: the NAO's 39 meshes, each one textured part sharing Aldebaran's texture atlas. `r2`, with the Pepper's, is pinned once published.
+The pinned release is `r2`: the NAO's 39 meshes (`V40`, 2.2 MB), each one textured part sharing Aldebaran's texture atlas, laid out as in `r1`; and the Pepper's 47 (`pepper-1.0`, 0.7 MB), 58 parts of which 54 are flat-coloured and 4 textured, with 3 textures.

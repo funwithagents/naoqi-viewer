@@ -28,13 +28,13 @@ import platformdirs
 from naoqi_viewer.config import ROBOT_NAMES, ROBOTS, Robot
 
 # The pinned naoqi-meshes release (tag r<N>): one archive per robot's mesh set. Releases are
-# immutable: a new one reaches users only by bumping these pins. r1 has the NAO's meshes only;
-# the Pepper's come with r2, pinned once published.
-RELEASE: str | None = "r1"
+# immutable: a new one reaches users only by bumping these pins. r2 has both robots' meshes (r1,
+# the NAO's only).
+RELEASE: str | None = "r2"
 MESH_SETS: Mapping[Robot, str] = {"nao": "V40", "pepper": "pepper-1.0"}
 ARCHIVE_SHA256: dict[Robot, str | None] = {
-    "nao": "905c12effaf6daa83947b7625d89b7bf82558b5052d197e96aec1c4684be8371",
-    "pepper": None,
+    "nao": "a28a1efddf94ba80b0d46519a5cdf64cfb30283db8b61913fb950e6f8dbc8366",
+    "pepper": "20e6c515b8faecc22c809d56d409fad6c87110d0906d67b2ab5e77333620d7bc",
 }
 # The CC BY-NC-ND 4.0 text, byte for byte ros-naoqi/nao_meshes's and ros-naoqi/pepper_meshes's.
 LICENSE_SHA256 = "993af1e3328c63ad28770c756d6133fcf2f76d5e48c4a0bf6720057b3d872310"
@@ -433,7 +433,7 @@ def apply_visuals(spec: mujoco.MjSpec, directory: Path, robot: Robot = "nao") ->
     manifest = load_manifest(directory, robot)
     textures: set[str] = (
         set()
-    )  # one texture per PNG: every textured part of r1 shares the atlas
+    )  # one texture per PNG: every textured part of the NAO's shares the atlas
     placeholder = visual_class(robot)
     for geom in [g for g in spec.geoms if g.classname.name == placeholder]:
         spec.delete(geom)
