@@ -7,7 +7,7 @@ tests:
 
 # Viewer
 
-**Status:** Implemented
+**Status:** Updated
 
 ## Purpose
 
@@ -20,7 +20,7 @@ The window: it poses the model from a [pose source](source.md) and draws it, wit
 - The built-in passive viewer gives camera controls, rendering options, text overlays and `user_scn` (used for the ghost) for free.
 - On macOS, `launch_passive` must run under `mjpython`. [api.md](api.md) starts the viewer process with it, and `viewer.py` assumes it is already there.
 - Both side panels start hidden; the standard MuJoCo key toggles them.
-- The default camera tracks the `torso` body, so the robot stays in view when it walks. It looks at the robot from the front, slightly to its left (azimuth 150°, elevation −15°, 1.3 m), so the robot's left is on the watcher's right, which is why the camera pictures are mirrored by default ([cameras.md](cameras.md)). Double-click or the usual MuJoCo keys switch to a free camera.
+- The default camera tracks the `torso` body, so the robot stays in view when it walks. It looks at the robot from the front, slightly to its left (azimuth 150°, elevation −15°, at the robot's `view_distance`: 1.3 m from a NAO, 2.6 m from a Pepper, twice as tall, [model.md](model.md)), so the robot's left is on the watcher's right, which is why the camera pictures are mirrored by default ([cameras.md](cameras.md)). Double-click or the usual MuJoCo keys switch to a free camera.
 - **Window title**: the passive viewer has no title argument; it titles its window `MuJoCo : <model name>`. The title is therefore set when the world is compiled, through `load_world(..., name=...)` ([model.md](model.md)); [api.md](api.md) passes `naoqi-viewer · <mode> · <url>`.
 - **Keys**: every letter and digit is already a MuJoCo viewer shortcut, and keys reach both MuJoCo and naoqi-viewer's `key_callback`, so naoqi-viewer only uses function keys MuJoCo leaves free (F8 and up): F9 for the status overlay, F10 for the camera pictures, F11 to mirror them. The people markers have no key: the `people_display` flag alone turns them on ([people.md](people.md)).
 
@@ -45,13 +45,13 @@ Steps 1 and 2 live in a `ViewerState` class (posing, shell colour, overlay texts
 
 ### Status overlay (top-left)
 
-- Lines: target and URL (`naoqi-sim tcp://127.0.0.1:9559`), NAOqi version, the robot (`robot NAO V5 · RedP185C`: `TargetInfo.robot` and the colour the robot names, either left out when unknown, `unknown` when both are; [source.md](source.md)), update rate (`source.rate()`, Hz), and data age in ms. Before the first connection (`source.info` is `None`) the first line reads `connecting tcp://…`. With the camera display on, two more lines, `top camera` and `bottom camera`, give each image's age (`NO IMAGE`, an age in ms, or `STALE`; [cameras.md](cameras.md)). With the people display on, one more, `people: 2 (1 visible)`, `people: none`, `NO DATA` or `STALE` ([people.md](people.md)).
+- Lines: target and URL (`naoqi-sim tcp://127.0.0.1:9559`), NAOqi version, the robot (`robot NAO V5 · RedP185C`: `TargetInfo.robot` and the colour the robot names, either left out when unknown, `unknown` when both are; [source.md](source.md)), update rate (`source.rate()`, Hz), and data age in ms. Before the first connection (`source.info` is `None`, only when the config names the robot, [api.md](api.md), "Which robot") the first line reads `connecting tcp://…`. When the robot NAOqi names is another than the one drawn (`robot_for_type(info.robot_type)` is a robot other than the model's), one more line follows the robot's: `connected to a Pepper; this window draws a NAO, reopen the viewer` (or the other way round). With the camera display on, two more lines, `top camera` and `bottom camera`, give each image's age (`NO IMAGE`, an age in ms, or `STALE`; [cameras.md](cameras.md)). With the people display on, one more, `people: 2 (1 visible)`, `people: none`, `NO DATA` or `STALE` ([people.md](people.md)).
 - When the data age passes 500 ms, or before the first sample, the data-age line reads `STALE` (or `NO DATA`). The robot stays in its last pose.
 - Shown with `handle.set_texts`, which takes plain text with no per-line color, so the `STALE` text is the stale marker. `F9` toggles the overlay.
 
 ### Shell colour (`shell` given)
 
-With the Aldebaran meshes loaded, the viewer process hands both loops a `ShellPainter` ([meshes.md](meshes.md)), already painted `light-grey`. Each tick `ViewerState.update()` works out `shell_color(info.robot_color, info.robot_version)` (`light-grey` while `source.info` is `None`) and paints it when it differs from the last one, which happens on the first connection and on a reconnection to another robot. The window then uploads the painted textures again with `handle.update_texture`, outside `handle.lock()` (it waits for the render thread, which needs that lock), as it does with the camera pictures. The headless loop only paints: its offscreen renderers notice the painter's `version` ([api.md](api.md)). Without a painter (placeholder visuals) nothing is coloured. The fast tests drive it through `ViewerState` with a fake source whose `info` changes.
+With the NAO's Aldebaran meshes loaded, the viewer process hands both loops a `ShellPainter` ([meshes.md](meshes.md)), already painted `light-grey`. Each tick `ViewerState.update()` works out `shell_color(info.robot_color, info.robot_version)` (`light-grey` while `source.info` is `None`) and paints it when it differs from the last one, which happens on the first connection and on a reconnection to another robot. The window then uploads the painted textures again with `handle.update_texture`, outside `handle.lock()` (it waits for the render thread, which needs that lock), as it does with the camera pictures. The headless loop only paints: its offscreen renderers notice the painter's `version` ([api.md](api.md)). Without a painter (placeholder visuals, or a Pepper, whose shell is white) nothing is coloured. The fast tests drive it through `ViewerState` with a fake source whose `info` changes.
 
 ### Ghost (`ghost=True`)
 
@@ -79,7 +79,7 @@ With `people_display: true` in the config, the viewer process hands `run` a `Peo
 
 ### Attribution overlay (bottom-right)
 
-- Text: `NAO meshes © Aldebaran, CC BY-NC-ND 4.0`.
+- Text: `<robot> meshes © Aldebaran, CC BY-NC-ND 4.0`, the robot drawn (`NAO meshes © Aldebaran, CC BY-NC-ND 4.0`, `Pepper meshes © Aldebaran, CC BY-NC-ND 4.0`).
 - Shown whenever the world is loaded with Aldebaran's meshes (`variant` `aldebaran`, [model.md](model.md)), passed as `attribution`; never shown with the placeholder visuals. It has no toggle: the license asks for attribution, and it takes little room.
 - naoqi-viewer records no video in v1, so there is no recording case to handle.
 

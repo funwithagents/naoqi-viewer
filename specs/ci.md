@@ -9,7 +9,7 @@ tests:
 
 # Continuous integration
 
-**Status:** Implemented
+**Status:** Updated
 
 ## Purpose
 
@@ -35,7 +35,7 @@ One file, `.github/workflows/ci.yml`. It triggers on `pull_request`, on `push` t
 |---|---|
 | `check` | `uv sync --locked`, then `ruff check .`, `ruff format --check .`, `pyright`: the static gate |
 | `fast-tier` | Matrix `ubuntu-24.04`, `macos-15`, `windows-2025`: `pytest -rs`, the fast tier (`tests/` only, from `testpaths`); on Linux with Mesa's EGL and `MUJOCO_GL=egl`, on Windows with Mesa's llvmpipe; `NAOQI_VIEWER_REQUIRE_OFFSCREEN_GL=1` on both, not on macOS |
-| `meshes` | Mesa's EGL; `naoqi-viewer fetch-meshes` under a pseudo-terminal that types `yes`; `pytest tests-e2e/test_meshes_live.py -rs` with `MUJOCO_GL=egl`, `NAOQI_VIEWER_REQUIRE_MESHES=1` and `NAOQI_VIEWER_REQUIRE_OFFSCREEN_GL=1` |
+| `meshes` | Mesa's EGL; `naoqi-viewer fetch-meshes` (every robot the pinned release has) under a pseudo-terminal that types `yes` at each of its two questions; `pytest tests-e2e/test_meshes_live.py -rs` with `MUJOCO_GL=egl`, `NAOQI_VIEWER_REQUIRE_MESHES=1` and `NAOQI_VIEWER_REQUIRE_OFFSCREEN_GL=1` |
 | `e2e-naoqi-sim` | Matrix `headless`, `window`, on `ubuntu-24.04`: naoqi-sim at a pinned commit builds and starts NAOqi 2.1; `pytest tests-e2e -rs` with `NAOQI_URL=tcp://127.0.0.1:9559`, the `window` entry with `NAOQI_VIEWER_E2E_WINDOW=1` under `xvfb-run` |
 
 The four jobs, the fast tier's three entries and the live job's two (seven runners in all) run side by side, and none waits on another: a run takes as long as its slowest entry (a live one). Neither matrix fails fast, so one entry failing leaves the others running. Every step runs in bash, Windows included (Git's bash on its runners).
@@ -71,7 +71,7 @@ The four jobs, the fast tier's three entries and the live job's two (seven runne
 
 ### The meshes job: Aldebaran's meshes, fetched each run
 
-- **Accepted like a person would.** `fetch-meshes` has no flag or variable that skips the license prompt ([meshes.md](meshes.md)), and CI doesn't get one. A step drives the command through a pseudo-terminal (`scripts/ci_fetch_meshes.py`, on the standard library's `pty`): it waits for the prompt and types `yes`. Running the job is the maintainer accepting the license for CI.
+- **Accepted like a person would.** `fetch-meshes` has no flag or variable that skips the license prompt ([meshes.md](meshes.md)), and CI doesn't get one. A step drives the command through a pseudo-terminal (`scripts/ci_fetch_meshes.py`, on the standard library's `pty`): it waits for each of the two questions (each ends `Type yes to …`) and types `yes`. Running the job is the maintainer accepting the license for CI.
 - **Never cached.** The naoqi-meshes archive is downloaded, checked and unlocked on every run. Neither the archive nor the meshes go into the Actions cache or an artifact, and they disappear with the runner.
 - **Expected skips: none.** `NAOQI_VIEWER_REQUIRE_MESHES=1` turns a missing install into a failure ([testing.md](testing.md)).
 
@@ -83,3 +83,4 @@ The four jobs, the fast tier's three entries and the live job's two (seven runne
 ## Open questions
 
 1. **NAOqi 2.8 (NAO V6).** A matrix entry beside 2.1 would catch a model or API difference between V5 and V6, at about twice the download (1.33 GB suite plus a 732 MB robot image) and a second cached image (about 2.4 GB on disk for 2.8, against the 10 GB per repository). Deferred until 2.8 matters to naoqi-viewer's users.
+2. **A Pepper live tier (naoqi-sim's NAOqi 2.5).** The Pepper's model, `check-model` and the viewer were run by hand against naoqi-sim's Pepper ([model.md](model.md), [check_model.md](check_model.md)). An entry beside 2.1 waits for a naoqi-sim pin that runs 2.5 with its viewer: its image data come from Aldebaran's download site (a 347 MB suite and a 578 MB robot image), and its cached images add to the 2.1 ones.

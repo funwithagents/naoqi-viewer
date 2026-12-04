@@ -11,7 +11,7 @@ tests:
 
 # Testing
 
-**Status:** Implemented
+**Status:** Updated
 
 ## Purpose
 
@@ -50,7 +50,8 @@ naoqi-viewer owns a small mock rather than borrowing one from naoqi-bridge, whic
   - `ALVideoDevice`: `subscribeCameras` (returning `<name>_<n>`, refusing a seventh instance of a name as NAOqi does), `getImagesRemote` (the scripted image per camera in NAOqi's list layout, or no image for a camera the test gave none), `unsubscribe`, `unsubscribeAllInstances`, `getSubscribers`; the test sets images with `mock.set_image(camera, array)` and reads the live subscriptions (`mock.subscribers()`), so [cameras.md](cameras.md)'s subscribe, poll, resubscribe and unsubscribe rules are all observable. `fail_calls` breaks these calls as it breaks `ALMotion`'s.
   - Optional `NaoqiSim` and `ALSystem` services, so all three target identifications can be tested.
   - A `robot` argument (a mapping of `RobotConfig/` keys to values) published in ALMemory on every target, as a NAO and naoqi-sim publish them; without it the mock publishes none, as a desktop `naoqi-bin`. `getListData` answers a missing key with `None` in its slot, as NAOqi does.
-- **Effector transforms**: `getTransform` for effectors comes from the forward kinematics of the committed model (`nao.xml`). A test can add a fixed error to one effector, so `check-model` is tested both passing and failing.
+  - A `body` argument, `"nao"` (the default) or `"pepper"`: which robot's body `ALMotion` serves, its `getBodyNames("Body")` (a Pepper's 20 names, the wheels included) and its effectors, from that robot's committed model. `PEPPER_KEYS` holds a Pepper's `RobotConfig/` values as naoqi-sim's reads (`Juliette`, `1.1.0`, colours `0`).
+- **Effector transforms**: `getTransform` for effectors comes from the forward kinematics of the robot's committed model (`nao.xml`, `pepper.xml`). A test can add a fixed error to one effector, so `check-model` is tested both passing and failing.
 - **Control from tests**: a pytest fixture (`mock_naoqi`) yields `(url, mock)` for a virtual robot; other targets are built with `MockNaoqi(target=...)`. The test sets the pose (`mock.set_pose(...)`), can make calls fail (`mock.fail_calls(...)`), drop the session (`mock.disconnect()`) and serve again on the same port (`mock.restart()`) to exercise reconnection, and can read the calls received (`mock.calls_to(...)`).
 - **Verified transport**: the libqi fork (3.1.6, and 3.1.8 since, on macOS) serves plain Python objects from a standalone session, a missing service raises `RuntimeError`, closing the server disconnects clients, and a restarted server rebinds the same port at once.
 
