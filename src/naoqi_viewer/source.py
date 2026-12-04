@@ -195,10 +195,7 @@ def wait_for_target(
             finally:
                 session.close()
         attempt += 1
-        if deadline is not None and time.monotonic() + delay > deadline:
-            raise TimeoutError(
-                f"no NAOqi at {url} within {timeout:g} s (last error: {error})"
-            )
+        # Said before any timeout: one attempt can outlast a short one (2 s refused on Windows).
         if attempt == 1:
             _log.warning(
                 "no NAOqi at %s: %s; waiting for it, retrying every %g s at most",
@@ -212,6 +209,10 @@ def wait_for_target(
                 url,
                 error,
                 delay,
+            )
+        if deadline is not None and time.monotonic() + delay > deadline:
+            raise TimeoutError(
+                f"no NAOqi at {url} within {timeout:g} s (last error: {error})"
             )
         if cancel is not None:
             if cancel.wait(delay):

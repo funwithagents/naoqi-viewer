@@ -425,7 +425,11 @@ def test_wait_for_target_returns_once_naoqi_answers(caplog: pytest.LogCaptureFix
             target=lambda: infos.append(wait_for_target(mock.url))
         )
         waiting.start()
-        time.sleep(1.2)  # a few failed attempts: 0.5 s, then 1 s apart
+        # Until it has said it waits: one failed attempt is instant here, 2 s on Windows.
+        deadline = time.monotonic() + 10
+        while not any("waiting for it" in r.getMessage() for r in caplog.records):
+            assert time.monotonic() < deadline, "the wait was never said"
+            time.sleep(0.05)
         assert not infos
         mock.start()
         try:
