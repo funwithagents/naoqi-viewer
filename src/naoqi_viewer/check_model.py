@@ -8,12 +8,13 @@ from dataclasses import dataclass
 import mujoco
 import numpy as np
 
-from naoqi_viewer.model import JOINT_NAMES, NaoPose, PoseWriter, load_world
+from naoqi_viewer.config import Robot
+from naoqi_viewer.model import ROBOTS, NaoPose, PoseWriter, load_world
 from naoqi_viewer.source import Target, connect, identify, normalize_url
 
 _log = logging.getLogger(__name__)
 
-EFFECTORS = ("Head", "LArm", "RArm", "LLeg", "RLeg")
+EFFECTORS = ROBOTS["nao"].effectors  # a NAO's; each robot's are in model.ROBOTS
 _FRAME_TORSO = 0
 _RANGE_MARGIN = 0.1  # fraction of each joint's range left out at both ends
 _MOVE_TIME = 0.5  # s per configuration
@@ -38,12 +39,13 @@ class EffectorResult:
 class CheckReport:
     url: str
     target: Target
+    robot: Robot  # the model checked
     naoqi_version: str | None
     seed: int
     samples: int
     tolerance_mm: float
     tolerance_deg: float
-    effectors: tuple[EffectorResult, ...]  # in EFFECTORS order
+    effectors: tuple[EffectorResult, ...]  # in the robot's effector order
 
     def _failing(self) -> list[str]:
         """The effectors over either tolerance."""
@@ -61,7 +63,8 @@ class CheckReport:
         version = self.naoqi_version or "unknown version"
         lines = [
             (
-                f"check-model {self.url} ({self.target}, NAOqi {version}): "
+                f"check-model {self.url} ({self.target}, NAOqi {version}, "
+                f"{ROBOTS[self.robot].name} model): "
                 f"{self.samples} samples, seed {self.seed}"
             ),
             "",
@@ -117,8 +120,11 @@ def run(
             raise TargetRefused(
                 f"{url} is a real robot; check-model moves every joint, pass allow_real (--allow-real) to run it anyway"
             )
+        robot = info.robot_kind or "nao"
+        effectors = ROBOTS[robot].effectors
         _log.info(
-            "checking the model against %s (%s), %d samples, seed %d",
+            "checking the %s model against %s (%s), %d samples, seed %d",
+            ROBOTS[robot].name,
             url,
             info.target,
             samples,
@@ -126,18 +132,24 @@ def run(
         )
         motion = session.service("ALMotion")
 
-        model = load_world(variant="placeholder")
+        model = load_world(variant="placeholder", robot=robot)
         data = mujoco.MjData(model)
         writer = PoseWriter(model)
         body_names = list(motion.getBodyNames("Body"))
-        names = [name for name in body_names if name in JOINT_NAMES]
+        # The joints of a chain: the model's limited ones (a Pepper's wheels turn the base).
+        names = [
+            name
+            for name in body_names
+            if name in ROBOTS[robot].joint_names
+            and model.jnt_limited[model.joint(name).id]
+        ]
         ranges = np.array([model.jnt_range[model.joint(n).id] for n in names])
         margin = _RANGE_MARGIN * (ranges[:, 1] - ranges[:, 0])
         low, high = ranges[:, 0] + margin, ranges[:, 1] - margin
         rng = np.random.default_rng(seed)
 
-        worst_pos: dict[str, tuple[float, int]] = dict.fromkeys(EFFECTORS, (0.0, 1))
-        worst_rot: dict[str, tuple[float, int]] = dict.fromkeys(EFFECTORS, (0.0, 1))
+        worst_pos: dict[str, tuple[float, int]] = dict.fromkeys(effectors, (0.0, 1))
+        worst_rot: dict[str, tuple[float, int]] = dict.fromkeys(effectors, (0.0, 1))
         motion.setStiffnesses("Body", 1.0)
         for sample in range(1, samples + 1):
             angles = rng.uniform(low, high)
@@ -149,7 +161,7 @@ def run(
             writer.apply(
                 data, NaoPose.from_naoqi(body_names, measured, _TORSO_AT_ORIGIN)
             )
-            for effector in EFFECTORS:
+            for effector in effectors:
                 naoqi = np.asarray(
                     motion.getTransform(effector, _FRAME_TORSO, True), dtype=float
                 ).reshape(4, 4)
@@ -167,6 +179,7 @@ def run(
     return CheckReport(
         url=url,
         target=info.target,
+        robot=robot,
         naoqi_version=info.naoqi_version,
         seed=seed,
         samples=samples,
@@ -180,6 +193,6 @@ def run(
                 rotation_deg=worst_rot[e][0],
                 rotation_sample=worst_rot[e][1],
             )
-            for e in EFFECTORS
+            for e in effectors
         ),
     )

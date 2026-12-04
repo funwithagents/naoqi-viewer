@@ -1,4 +1,5 @@
-"""The NAO model: loading it into a scene, and writing NAOqi poses into MuJoCo state."""
+"""The robots' models (a NAO, a Pepper): loading one into a scene, and writing NAOqi poses
+into MuJoCo state."""
 
 import logging
 from collections.abc import Mapping, Sequence
@@ -11,11 +12,12 @@ import numpy as np
 
 from naoqi_viewer import meshes
 from naoqi_viewer import props as _props
+from naoqi_viewer.config import ROBOT_NAMES, Robot
 
 _log = logging.getLogger(__name__)
 
 _PACKAGE_DIR = Path(__file__).parent
-_MODEL_PATH = _PACKAGE_DIR / "models" / "nao.xml"
+_MODELS_DIR = _PACKAGE_DIR / "models"
 _SCENES_DIR = _PACKAGE_DIR / "scenes"
 _DEFAULT_SCENE = "empty"
 
@@ -28,19 +30,31 @@ JOINT_NAMES: tuple[str, ...] = (
     "RShoulderPitch", "RShoulderRoll", "RElbowYaw", "RElbowRoll", "RWristYaw", "RHand",
 )  # fmt: skip
 
+# A Pepper's 17 body joints and 3 wheels, named and ordered as its ALMotion.getBodyNames("Body").
+PEPPER_JOINT_NAMES: tuple[str, ...] = (
+    "HeadYaw", "HeadPitch",
+    "LShoulderPitch", "LShoulderRoll", "LElbowYaw", "LElbowRoll", "LWristYaw", "LHand",
+    "HipRoll", "HipPitch", "KneePitch",
+    "RShoulderPitch", "RShoulderRoll", "RElbowYaw", "RElbowRoll", "RWristYaw", "RHand",
+    "WheelFL", "WheelFR", "WheelB",
+)  # fmt: skip
+
 Variant = Literal["auto", "placeholder", "aldebaran"]
 
 
-def resolve_variant(variant: Variant = "auto") -> Literal["placeholder", "aldebaran"]:
-    """Pick the robot's visuals: Aldebaran's meshes when installed, the placeholder otherwise."""
+def resolve_variant(
+    variant: Variant = "auto", robot: Robot = "nao"
+) -> Literal["placeholder", "aldebaran"]:
+    """Pick a robot's visuals: its Aldebaran meshes when installed, the placeholder otherwise."""
     if variant == "placeholder":
         return "placeholder"
     if variant == "auto":
-        return "aldebaran" if meshes.installed() is not None else "placeholder"
+        return "aldebaran" if meshes.installed(robot) is not None else "placeholder"
     if variant == "aldebaran":
-        if meshes.installed() is None:
+        if meshes.installed(robot) is None:
             raise FileNotFoundError(
-                "Aldebaran's NAO meshes are not installed; run `naoqi-viewer fetch-meshes` first"
+                f"Aldebaran's {ROBOT_NAMES[robot]} meshes are not installed; "
+                f"run `naoqi-viewer fetch-meshes --robot {robot}` first"
             )
         return "aldebaran"
     raise ValueError(
@@ -58,12 +72,79 @@ _TOUCH_SENSORS = (
     "RFoot/Bumper/Left", "RFoot/Bumper/Right",
     "ChestBoard/Button",
 )  # fmt: skip
+# A Pepper's: its head and hands as a NAO's are named, and the base's three bumpers, whose keys are
+# Platform/<side>/Bumper (ALTouch names them Bumper/<side>).
+_PEPPER_TOUCH_SENSORS = (
+    "Head/Touch/Front", "Head/Touch/Middle", "Head/Touch/Rear",
+    "LHand/Touch/Back", "RHand/Touch/Back",
+    "Platform/FrontLeft/Bumper", "Platform/FrontRight/Bumper", "Platform/Back/Bumper",
+)  # fmt: skip
+
+
+def _touch_zones(sensors: Sequence[str]) -> dict[str, str]:
+    return {
+        "touch_" + sensor.replace("/Touch/", "_").replace("/", "_"): (
+            f"Device/SubDeviceList/{sensor}/Sensor/Value"
+        )
+        for sensor in sensors
+    }
+
+
+# Every robot's zones in one mapping: a zone name means the same key on every robot, and a
+# compiled model holds only its own robot's zones.
 TOUCH_ZONES: Mapping[str, str] = {
-    "touch_" + sensor.replace("/Touch/", "_").replace("/", "_"): (
-        f"Device/SubDeviceList/{sensor}/Sensor/Value"
-    )
-    for sensor in _TOUCH_SENSORS
+    **_touch_zones(_TOUCH_SENSORS),
+    **_touch_zones(_PEPPER_TOUCH_SENSORS),
 }
+
+
+@dataclass(frozen=True)
+class RobotModel:
+    """A robot naoqi-viewer draws, and the tables that go with its model (model.md)."""
+
+    robot: Robot
+    name: str  # for people: "NAO", "Pepper"
+    model_file: Path
+    joint_names: tuple[str, ...]  # in getBodyNames("Body") order
+    touch_zones: Mapping[str, str]  # zone geom name -> ALMemory key
+    effectors: tuple[str, ...]  # check-model's effector sites
+    visual_class: str  # the placeholder visuals' default class
+    view_distance: float  # m, the window camera's distance to the torso
+
+
+ROBOTS: Mapping[Robot, RobotModel] = {
+    "nao": RobotModel(
+        robot="nao",
+        name=ROBOT_NAMES["nao"],
+        model_file=_MODELS_DIR / "nao.xml",
+        joint_names=JOINT_NAMES,
+        touch_zones=_touch_zones(_TOUCH_SENSORS),
+        effectors=("Head", "LArm", "RArm", "LLeg", "RLeg"),
+        visual_class=meshes.visual_class("nao"),
+        view_distance=1.3,
+    ),
+    "pepper": RobotModel(
+        robot="pepper",
+        name=ROBOT_NAMES["pepper"],
+        model_file=_MODELS_DIR / "pepper.xml",
+        joint_names=PEPPER_JOINT_NAMES,
+        touch_zones=_touch_zones(_PEPPER_TOUCH_SENSORS),
+        effectors=("Head", "LArm", "RArm", "Leg"),
+        visual_class=meshes.visual_class("pepper"),
+        view_distance=2.6,
+    ),
+}
+_BODY_JOINTS = frozenset(name for r in ROBOTS.values() for name in r.joint_names)
+# RobotConfig/Body/Type -> robot, case ignored: a Pepper's NAOqi names its body Juliette.
+_TYPES: Mapping[str, Robot] = {"nao": "nao", "juliette": "pepper", "pepper": "pepper"}
+
+
+def robot_for_type(robot_type: str | None) -> Robot | None:
+    """The robot a NAOqi's RobotConfig/Body/Type names; None for a type naoqi-viewer doesn't
+    draw, or none."""
+    if robot_type is None:
+        return None
+    return _TYPES.get(robot_type.strip().lower())
 
 
 def _scene_path(scene: str | Path | None) -> Path:
@@ -86,25 +167,26 @@ def load_world(
     variant: Variant = "auto",
     name: str | None = None,
     *,
+    robot: Robot = "nao",
     props: bool = False,
 ) -> mujoco.MjModel:
-    """Compile a scene (bundled name or MJCF path, default "empty") with the NAO attached to it.
+    """Compile a scene (bundled name or MJCF path, default "empty") with a robot attached to it.
 
     `name` becomes the compiled model's name, which MuJoCo's viewer shows as its window title.
     `props` appends the props pool (sim mode, props.md): hidden faces and objects a caller shows
     and moves at runtime.
     """
-    resolved = resolve_variant(variant)
+    resolved = resolve_variant(variant, robot)
     world = mujoco.MjSpec.from_file(str(_scene_path(scene)))
     if name is not None:
         world.modelname = name
-    robot = mujoco.MjSpec.from_file(str(_MODEL_PATH))
+    spec = mujoco.MjSpec.from_file(str(ROBOTS[robot].model_file))
     if resolved == "aldebaran":
-        directory = meshes.installed()
+        directory = meshes.installed(robot)
         assert directory is not None  # resolve_variant checked it
-        meshes.apply_visuals(robot, directory)
-    # An empty prefix keeps the robot's names (joints, cameras, sites) as in nao.xml.
-    world.worldbody.add_frame().attach_body(robot.body("torso"), "", "")
+        meshes.apply_visuals(spec, directory, robot)
+    # An empty prefix keeps the robot's names (joints, cameras, sites) as in its model.
+    world.worldbody.add_frame().attach_body(spec.body("torso"), "", "")
     if props:
         _props.add_pool(world)
     compiled = world.compile()
@@ -162,7 +244,7 @@ class PoseWriter:
         self._root_adr = int(model.jnt_qposadr[model.joint("root").id])
         self._joint_adr = {
             name: int(model.jnt_qposadr[model.joint(name).id])
-            for name in JOINT_NAMES
+            for name in _BODY_JOINTS
             if mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, name) >= 0
         }
         self._followers: list[_Follower] = []
@@ -171,7 +253,7 @@ class PoseWriter:
                 continue
             follower, leader = int(model.eq_obj1id[i]), int(model.eq_obj2id[i])
             # Body joints (RHipYawPitch included) are taken as NAOqi reports them.
-            if model.joint(follower).name in JOINT_NAMES:
+            if model.joint(follower).name in _BODY_JOINTS:
                 continue
             self._followers.append(
                 _Follower(

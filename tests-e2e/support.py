@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from naoqi_viewer.config import ROBOT_NAMES, Robot
+
 
 def require_env(name: str) -> str:
     """Return env var `name`, or skip the calling test if it's unset/empty."""
@@ -35,13 +37,21 @@ def require_window() -> None:
         pytest.skip("needs a viewer window; set NAOQI_VIEWER_E2E_WINDOW=1 to run it")
 
 
-def require_meshes() -> Path:
-    """The installed Aldebaran meshes, or skip (fail with NAOQI_VIEWER_REQUIRE_MESHES set)."""
+def require_meshes(robot: Robot = "nao") -> Path:
+    """A robot's installed Aldebaran meshes, or skip (fail with NAOQI_VIEWER_REQUIRE_MESHES set,
+    for a robot whose archive the pinned release has)."""
     from naoqi_viewer import meshes
 
-    directory = meshes.installed()
+    if not meshes.published(robot):
+        pytest.skip(
+            f"the pinned naoqi-meshes release has no {ROBOT_NAMES[robot]} meshes"
+        )
+    directory = meshes.installed(robot)
     if directory is None:
-        reason = "Aldebaran's meshes are not installed; run `naoqi-viewer fetch-meshes`"
+        reason = (
+            f"Aldebaran's {ROBOT_NAMES[robot]} meshes are not installed; "
+            f"run `naoqi-viewer fetch-meshes --robot {robot}`"
+        )
         if os.environ.get("NAOQI_VIEWER_REQUIRE_MESHES"):
             pytest.fail(
                 f"this run requires the meshes, and {reason[0].lower()}{reason[1:]}"

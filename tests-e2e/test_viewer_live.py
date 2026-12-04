@@ -83,8 +83,12 @@ def test_status_names_the_robot_and_its_colour():
             assert time.monotonic() < deadline, "NAOqi never identified"
             time.sleep(0.1)
         status = viewer.status()
-        # Every NAO, and naoqi-sim, publishes its type and version.
-        assert status.robot is not None and status.robot.startswith("NAO V"), status
+        # Every robot, and naoqi-sim, publishes its type and version, which pick the model.
+        assert status.robot is not None, status
+        if status.robot_model == "pepper":
+            assert status.robot.startswith("Pepper (body "), status
+            return  # a Pepper's shell is white: it names no colour
+        assert status.robot_model == "nao" and status.robot.startswith("NAO V"), status
         if status.target == "naoqi-sim":
             # naoqi-sim publishes the robot's colour as a NAO does, in NAOqi's naming: one the
             # viewer reads as a colour, not a fallback on the version.

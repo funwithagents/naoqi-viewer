@@ -4,7 +4,7 @@ from collections.abc import Iterator
 import mujoco
 import numpy as np
 import pytest
-from mock_naoqi import MockNaoqi
+from mock_naoqi import PEPPER_KEYS, MockNaoqi
 
 from naoqi_viewer import check_model
 from naoqi_viewer.check_model import EFFECTORS, CheckReport, TargetRefused
@@ -58,6 +58,27 @@ def test_the_models_own_kinematics_pass(mock_naoqi: tuple[str, MockNaoqi]):
         5,
         1,
     )
+
+
+def test_a_pepper_is_checked_with_its_own_model_and_effectors():
+    mock = MockNaoqi(target="naoqi-sim", robot=PEPPER_KEYS, body="pepper").start()
+    try:
+        report = check_model.run(mock.url, samples=4, seed=3)
+        assert report.robot == "pepper" and report.passed
+        assert [e.effector for e in report.effectors] == ["Head", "LArm", "RArm", "Leg"]
+        assert "Pepper model" in report.format().splitlines()[0]
+        # The wheels turn the base, not a chain: never sent.
+        sent = {
+            name for args in mock.calls_to("angleInterpolation") for name in args[0]
+        }
+        assert "KneePitch" in sent and not {"WheelFL", "WheelFR", "WheelB"} & sent
+
+        mock.set_effector_error("Leg", offset(translation=(0.003, 0, 0)))
+        failing = check_model.run(mock.url, samples=2, seed=3)
+        assert not failing.passed
+        assert result(failing, "Leg").position_mm == pytest.approx(3.0, abs=1e-6)
+    finally:
+        mock.close()
 
 
 def test_an_effector_offset_is_measured_and_fails_the_check(
@@ -188,7 +209,7 @@ def test_the_report_names_the_worst_sample(mock_naoqi: tuple[str, MockNaoqi]):
     lines = report.format().splitlines()
     assert (
         lines[0]
-        == f"check-model {url} (virtual, NAOqi unknown version): 4 samples, seed 11"
+        == f"check-model {url} (virtual, NAOqi unknown version, NAO model): 4 samples, seed 11"
     )
     assert (
         len(

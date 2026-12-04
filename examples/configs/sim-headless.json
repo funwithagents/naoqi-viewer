@@ -2,10 +2,11 @@
   "mode": "sim",
   "headless": true,
   "naoqi": { "url": "tcp://127.0.0.1:9559", "rate_hz": 50 },
-  "world": { "scene": "table", "variant": "auto" },
+  "world": { "scene": "table", "variant": "auto", "robot": "auto" },
   "ghost": false,
   "cameras_display": false,
   "cameras_mirror": true,
   "people_display": false,
-  "launch_timeout_s": 30
+  "launch_timeout_s": 30,
+  "robot_timeout_s": null
 }

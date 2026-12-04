@@ -19,7 +19,7 @@ Where things live. This is a coarse, module-level map — for the full file inve
 | `examples/configs/` | Ready-to-use viewer config files, kept in sync with [config.md](specs/config.md) by a test |
 | `.github/workflows/` | CI: lint/types, the fast tier and the live tier on naoqi-sim's NAOqi 2.1 — see [ci.md](specs/ci.md) |
 | `scripts/` | Repository tooling outside the package (CI's pseudo-terminal driver for `fetch-meshes`) — see [ci.md](specs/ci.md) |
-| `third_party/` | Vendored third-party sources with their licenses (the NAO URDF the model was converted from) — see `THIRD_PARTY_NOTICES.md` |
+| `third_party/` | Vendored third-party sources with their licenses (the NAO and Pepper URDFs the models were converted from) — see `THIRD_PARTY_NOTICES.md` |
 
 ### `src/naoqi_viewer/` modules
 
@@ -28,7 +28,7 @@ Where things live. This is a coarse, module-level map — for the full file inve
 | Module | Role | Spec |
 |---|---|---|
 | [`src/naoqi_viewer/__init__.py`](src/naoqi_viewer/__init__.py) | Package glue (exempt from the spec rule) | — |
-| [`src/naoqi_viewer/source.py`](src/naoqi_viewer/source.py) | Pose sources: `connect` in one cancellable attempt, `NaoqiSource` polling NAOqi with reconnection and target identification | [source.md](specs/source.md) |
+| [`src/naoqi_viewer/source.py`](src/naoqi_viewer/source.py) | Pose sources: `connect` in one cancellable attempt, `wait_for_target` before the window opens, `NaoqiSource` polling NAOqi with reconnection and target identification (the robot: NAO or Pepper) | [source.md](specs/source.md) |
 | [`src/naoqi_viewer/cameras.py`](src/naoqi_viewer/cameras.py) | Camera display: `CameraSource` reading both head cameras from NAOqi's `ALVideoDevice` (one subscription, reconnection, no leaked subscriptions) and the layout of their pictures in the window | [cameras.md](specs/cameras.md) |
 | [`src/naoqi_viewer/props.py`](src/naoqi_viewer/props.py) | Props: the pool of faces and objects appended to sim-mode scenes (`add_pool`), `PropState`/`PropError` shared with the caller, and `Props` driving them from the render loop; the portraits in `portraits/` | [props.md](specs/props.md) |
 | [`src/naoqi_viewer/people.py`](src/naoqi_viewer/people.py) | People display: `PeopleSource` reading NAOqi's `PeoplePerception/` keys from ALMemory, and the markers and status line the window draws of them | [people.md](specs/people.md) |
@@ -37,8 +37,8 @@ Where things live. This is a coarse, module-level map — for the full file inve
 | [`src/naoqi_viewer/protocol.py`](src/naoqi_viewer/protocol.py) | Message framing between a caller and its viewer process | [api.md](specs/api.md) |
 | [`src/naoqi_viewer/viewer_process.py`](src/naoqi_viewer/viewer_process.py) | The viewer process: world, pose source, request server, window, camera renders | [api.md](specs/api.md) |
 | [`src/naoqi_viewer/viewer.py`](src/naoqi_viewer/viewer.py) | The window: `ViewerState` (posing, status overlay, ghost, attribution) and `run` on MuJoCo's passive viewer | [viewer.md](specs/viewer.md) |
-| [`src/naoqi_viewer/model.py`](src/naoqi_viewer/model.py) | The NAO model (`models/nao.xml`) and scenes (`scenes/`): `load_world`, `NaoPose`, `PoseWriter` | [model.md](specs/model.md) |
-| [`src/naoqi_viewer/meshes.py`](src/naoqi_viewer/meshes.py) | `fetch-meshes`: the license-gated download and unlock of naoqi-meshes' encrypted OBJ/PNG archive, `installed`, `remove`, and `apply_visuals` swapping the placeholder visuals for Aldebaran's meshes | [meshes.md](specs/meshes.md) |
+| [`src/naoqi_viewer/model.py`](src/naoqi_viewer/model.py) | The robots' models (`models/nao.xml`, `models/pepper.xml`, `ROBOTS`, `robot_for_type`) and scenes (`scenes/`): `load_world`, `NaoPose`, `PoseWriter` | [model.md](specs/model.md) |
+| [`src/naoqi_viewer/meshes.py`](src/naoqi_viewer/meshes.py) | `fetch-meshes`: the two-step license, then the download and unlock of naoqi-meshes' encrypted OBJ/PNG archive of each robot, `installed`, `remove`, and `apply_visuals` swapping a robot's placeholder visuals for Aldebaran's meshes | [meshes.md](specs/meshes.md) |
 | [`src/naoqi_viewer/check_model.py`](src/naoqi_viewer/check_model.py) | `check-model`: moves a NAOqi through random configurations and compares its effectors with the model's sites | [check_model.md](specs/check_model.md) |
 | [`src/naoqi_viewer/cli.py`](src/naoqi_viewer/cli.py) | The `naoqi-viewer` command: `view` and `check-model`, argument parsing only | [cli.md](specs/cli.md) |
 

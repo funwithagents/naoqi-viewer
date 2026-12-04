@@ -1,0 +1,8 @@
+Repository: https://github.com/ros-naoqi/pepper_robot
+Commit:     60d4e08d9d46e7ac1f86b85dff6e0009d043fd1c
+Path:       pepper_description/urdf/pepper1.0_generated_urdf/pepper.urdf
+            pepper_description/package.xml
+License:    Apache 2.0, as package.xml states (the repository has no LICENSE file)
+
+pepper.urdf and package.xml are the upstream files, unmodified. src/naoqi_viewer/models/pepper.xml
+was converted from pepper.urdf once and is maintained by hand (see specs/model.md).

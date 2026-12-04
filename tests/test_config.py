@@ -70,16 +70,28 @@ def test_to_dict_round_trips_and_is_json():
         "mode": "sim",
         "headless": False,
         "naoqi": {"url": "tcp://10.0.0.7:9600", "rate_hz": 30},
-        "world": {"scene": "table", "variant": "placeholder"},
+        "world": {"scene": "table", "variant": "placeholder", "robot": "auto"},
         "ghost": True,
         "cameras_display": True,
         "cameras_mirror": False,
         "people_display": True,
         "launch_timeout_s": 12,
+        "robot_timeout_s": None,
     }
     assert NaoqiViewerConfig.from_json(json.dumps(data)) == config
     headless = NaoqiViewerConfig(mode="sim", headless=True)
     assert NaoqiViewerConfig.from_dict(headless.to_dict()) == headless
+    pepper = NaoqiViewerConfig(world=WorldSettings(robot="pepper"), robot_timeout_s=20)
+    assert NaoqiViewerConfig.from_dict(pepper.to_dict()) == pepper
+
+
+def test_the_robot_is_named_by_naoqi_unless_the_config_names_it():
+    assert NaoqiViewerConfig().world.robot == "auto"
+    assert NaoqiViewerConfig().robot_timeout_s is None  # wait as long as it takes
+    config = NaoqiViewerConfig.from_dict(
+        {"world": {"robot": "pepper"}, "robot_timeout_s": 15}
+    )
+    assert (config.world.robot, config.robot_timeout_s) == ("pepper", 15.0)
 
 
 @pytest.mark.parametrize(
@@ -94,6 +106,9 @@ def test_to_dict_round_trips_and_is_json():
         ({"naoqi": {"url": 9559}}, "naoqi.url", "must be a string"),
         ({"naoqi": "tcp://nao.local"}, "naoqi", "must be an object"),
         ({"world": {"variant": "meshes"}}, "world.variant", "must be one of"),
+        ({"world": {"robot": "romeo"}}, "world.robot", "must be one of"),
+        ({"robot_timeout_s": 0}, "robot_timeout_s", "positive, finite"),
+        ({"robot_timeout_s": "soon"}, "robot_timeout_s", "must be a number"),
         ({"world": {"scene": ""}}, "world.scene", "must not be empty"),
         ({"ghost": "yes"}, "ghost", "must be a boolean"),
         ({"mode": "sim", "headless": 1}, "headless", "must be a boolean"),

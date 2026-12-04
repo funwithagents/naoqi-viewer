@@ -2,8 +2,10 @@
 code:
   - src/naoqi_viewer/model.py
   - src/naoqi_viewer/models/nao.xml
+  - src/naoqi_viewer/models/pepper.xml
   - src/naoqi_viewer/scenes/empty.xml
   - third_party/nao_description/nao.urdf
+  - third_party/pepper_description/pepper.urdf
 tests:
   - tests/test_model.py
 ---
@@ -14,7 +16,9 @@ tests:
 
 ## Purpose
 
-The NAO as a MuJoCo model, and the one place that turns a NAOqi pose into MuJoCo state. Every other part of naoqi-viewer (the viewer, check-model) loads the robot and poses it through this module. The committed model draws the robot with styled placeholder shapes of our own, so it ships under Apache-2.0. When the user has installed Aldebaran's meshes ([meshes.md](meshes.md)), the same model is loaded with those meshes in place of the placeholder shapes.
+The robots as MuJoCo models, and the one place that turns a NAOqi pose into MuJoCo state. naoqi-viewer draws two robots, a **NAO** and a **Pepper**, each with its own committed model. Every other part of naoqi-viewer (the viewer, check-model) loads a robot and poses it through this module. The committed models draw the robots with styled placeholder shapes of our own, so they ship under Apache-2.0. When the user has installed Aldebaran's meshes of a robot ([meshes.md](meshes.md)), its model is loaded with those meshes in place of the placeholder shapes.
+
+The sections below describe the NAO's model first; the Pepper's follows the same rules, and "The Pepper" says where it differs.
 
 ## Decided
 
@@ -67,29 +71,75 @@ A NAO senses touch in 14 places, each an ALMemory key under `Device/SubDeviceLis
 - **On the placeholder**, the sensors are also drawn, as `nao_visual` geoms of their own so they go with the placeholder: three grey segments along the top of the head, three small grey pads on each hand cover, where the URDF puts the sensors: `Back` on top (the palm faces down at the zero pose), `Left` and `Right` on the hand's sides, two grey bumpers at the rounded front of each foot, each turned to follow its curve, and a grey button disc on the chest. They give the placeholder the parts a later touch input will act on. The zones overlap them, a hair larger.
 - **Tests**: every key of `TOUCH_ZONES` names a geom of class `nao_touch` in both variants; each zone overlaps its placeholder touch visual (`mj_geomDistance` at most 0); none of the head's zones and touch visuals is seen by a head camera at the zero pose (a hand's can be, as the real hand is: the arms point forward) (rays through a 33×33 grid of each image, `mj_ray`); the zones stay when Aldebaran's meshes are loaded (and sit on them, [meshes.md](meshes.md)).
 
+### The robots
+
+A robot is one of `Robot = Literal["nao", "pepper"]`. Each has its committed model and the tables that go with it, in `model.ROBOTS: Mapping[Robot, RobotModel]`:
+
+```python
+@dataclass(frozen=True)
+class RobotModel:
+    robot: Robot                         # "nao" | "pepper"
+    name: str                            # for people: "NAO", "Pepper"
+    model_file: Path                     # models/nao.xml, models/pepper.xml
+    joint_names: tuple[str, ...]         # in getBodyNames("Body") order
+    touch_zones: Mapping[str, str]       # zone geom name -> ALMemory key (Touch zones)
+    effectors: tuple[str, ...]           # check-model's effector sites (check_model.md)
+    visual_class: str                    # the placeholder visuals' default class: "nao_visual", "pepper_visual"
+    view_distance: float                 # m, the window camera's distance to the torso (viewer.md)
+```
+
+- **Which robot a NAOqi runs** comes from its `RobotConfig/Body/Type` key ([source.md](source.md)): `robot_for_type(type) -> Robot | None` reads `Nao` as `"nao"`, and `Juliette` (the name a Pepper's NAOqi gives its body) or `Pepper` as `"pepper"`, case ignored; any other type, or none, is `None`. The viewer then shows a NAO ([api.md](api.md), "Which robot").
+- `JOINT_NAMES` and `TOUCH_ZONES` stay as module constants: `JOINT_NAMES` is the NAO's, and `TOUCH_ZONES` is every robot's zones in one mapping. Zone names never clash between robots with different keys (a NAO's and a Pepper's `touch_Head_Front` are the same key), and a model holds only its own robot's zones, so code that looks a zone up by geom name in a compiled model works on either robot.
+
+### The Pepper
+
+`src/naoqi_viewer/models/pepper.xml` is the Pepper's model, under the same rules as `nao.xml`: committed, maintained by hand, kinematics from a vendored URDF, placeholder visuals of our own.
+
+- **Origin**: converted once from [ros-naoqi/pepper_robot](https://github.com/ros-naoqi/pepper_robot), `pepper_description/urdf/pepper1.0_generated_urdf/pepper.urdf` (already expanded from xacro), at commit `60d4e08d9d46e7ac1f86b85dff6e0009d043fd1c` (recorded in `third_party/pepper_description/SOURCE`). The package's `package.xml` gives its license, Apache 2.0 (the repository has no LICENSE file): it is vendored with the URDF at `third_party/pepper_description/`, and `THIRD_PARTY_NOTICES.md` carries the notice. Nothing reads the URDF at runtime; the tests use it as a reference.
+- **Which Pepper**: the URDF is named `JulietteY20MP`, the model of an earlier Pepper (body version 1.0.0), while a Pepper's NAOqi 2.5.10.7 and naoqi-sim run `JULIETTEY20B2C` (body 1.1.0), whose arms, hands, legs and base are later revisions. Their kinematics are the same as far as NAOqi computes them: `check-model` against naoqi-sim's Pepper (NAOqi 2.5.10.7, `JULIETTEY20B2C`) passes with every effector at 0.00 mm and within 0.06°, 30 random configurations (Dec 4, 2026), once the effector sites below sit where NAOqi puts them.
+- **Root**: `torso` with the free joint `root`, as the NAO's. The URDF's `base_link` is folded into `torso`. The wheeled base hangs below the torso (`HipRoll` → `HipPitch` → `KneePitch` → `Tibia`), so a pose's torso transform places the whole robot, its base included.
+- **Joints**: the 17 body joints and the 3 wheels, named as `ALMotion.getBodyNames("Body")` names them on a Pepper, in its order:
+  `HeadYaw HeadPitch LShoulderPitch LShoulderRoll LElbowYaw LElbowRoll LWristYaw LHand HipRoll HipPitch KneePitch RShoulderPitch RShoulderRoll RElbowYaw RElbowRoll RWristYaw RHand WheelFL WheelFR WheelB`.
+  Ranges from the URDF, except `HeadPitch`, whose upper limit is NAOqi's (`0.4451` rad, against the URDF's `0.637045`, read with `ALMotion.getLimits` on naoqi-sim's Pepper, Dec 4, 2026). The wheels are unlimited hinges (the URDF's `continuous`), written as NAOqi reports them.
+- **Hands**: `LHand` and `RHand` range over `[0.02, 0.98]` as on NAOqi; the URDF's four fingers and thumb of each hand follow their hand through its `mimic` (multiplier `0.872665`), as joint equalities, applied by `PoseWriter` as for the NAO.
+- **Cameras**: `CameraTop` and `CameraBottom` at the URDF frames `CameraTop_frame` and `CameraBottom_frame`, oriented as the NAO's. `fovy` is the vertical field of view NAOqi reports for both on a Pepper, 44.3° (`ALVideoDevice.getVerticalFOV`, 57.2° across; read on naoqi-sim's Pepper, Dec 4, 2026). The depth and stereo cameras are not in the model yet.
+- **Effector sites**: `Head`, `LArm`, `RArm` and `Leg`, NAOqi's four chains on a Pepper, at the points `ALMotion.getTransform(name, FRAME_TORSO, True)` reports, measured on naoqi-sim's Pepper (constant over poses, Dec 4, 2026): `Head` at the `HeadYaw` joint's origin; `LArm` and `RArm` at `(0.0695, 0, -0.0303)` in the wrist body, not at the URDF's `l_gripper`/`r_gripper` (`(0.025, 0, 0)`, 53.8 mm away); `Leg` at `(0.0062, 0, -0.334)` in `Tibia`, 6.2 mm ahead of the URDF's `base_footprint`. The tests hold these as the deviations from the URDF.
+- **Sensors**: `jointpos` per joint, `gyro` and `accelerometer` at the `imu` site (`ImuTorsoAccelerometer_frame`).
+- **Collision geoms**: primitives in group 3, as the NAO's.
+- **Touch zones**: a Pepper's 8 touch sensors (`ALTouch.getSensorList` on naoqi-sim's Pepper): `Head/Touch/Front`, `Middle`, `Rear`, `LHand/Touch/Back`, `RHand/Touch/Back`, and the base's three bumpers, whose keys are `Platform/FrontLeft/Bumper`, `Platform/FrontRight/Bumper` and `Platform/Back/Bumper` (`ALTouch` names them `Bumper/FrontLeft`, `Bumper/FrontRight`, `Bumper/Back`). Zones named after the keys as the NAO's (`touch_Head_Front`, `touch_LHand_Back`, `touch_Platform_FrontLeft_Bumper`), each on the body that carries it (`Head`, `l_wrist`/`r_wrist`, `Tibia`), placed from the URDF's frame for it (`HeadTouchFront_frame`, `LHandTouchBack_frame`, `BumperFL_frame`, …) onto the placeholder's surface, in class `pepper_touch` (group 4, as `nao_touch`). The URDF's `ChestButton_frame` has no zone: `ALTouch` does not list a chest button on a Pepper.
+- **Placeholder visuals** (class `pepper_visual`, materials `pepper_white`, `pepper_grey`, `pepper_dark`, `pepper_eye`, `pepper_screen`), sized from the URDF's link lengths and a Pepper's general proportions, never from the meshes:
+  - head: a rounded shell, two eyes (a dark ring around a grey LED face), a grey speaker on each side, the three head touch segments on top;
+  - torso: a chest with the tablet on its front (a dark screen in a grey frame at the URDF's `Tablet_frame`, tilted up), narrowing to the hip;
+  - arms: sphere shoulders, capsule upper arms and forearms, a hand with a white back (its touch pad on it) and grey fingers on the finger bodies, so the hands open and close;
+  - the leg: a grey hip joint, a white thigh, and below the knee a white skirt widening to the round base, three grey bumper pads on its edge and three grey wheels under it.
+- A Pepper's shell has no coloured parts: the placeholder is white, as the robot.
+
 ### Visuals: `placeholder` and `aldebaran`
 
-The model has one set of kinematics, and two possible visuals, chosen when the world is loaded:
+Each robot's model has one set of kinematics, and two possible visuals, chosen when the world is loaded:
 
-- `"placeholder"`: `nao.xml` as committed.
-- `"aldebaran"`: `nao.xml` with the `nao_visual` geoms replaced by Aldebaran's meshes, from the user's local install ([meshes.md](meshes.md)).
-- `"auto"`: `"aldebaran"` when the meshes are installed, `"placeholder"` otherwise.
+- `"placeholder"`: the robot's model as committed.
+- `"aldebaran"`: the model with its placeholder visuals (`nao_visual`, `pepper_visual`) replaced by Aldebaran's meshes of that robot, from the user's local install ([meshes.md](meshes.md)).
+- `"auto"`: `"aldebaran"` when that robot's meshes are installed, `"placeholder"` otherwise: a Pepper without its meshes shows its placeholder even when the NAO's are installed.
 
 Kinematics, joints, sensors, cameras and collision geoms are therefore identical whichever visuals are loaded.
 
 ### Scenes
 
-The model holds the robot only. A scene is an MJCF file with the world around it (floor, lights, objects). `load_world(scene, variant)` attaches the robot into the scene with `MjSpec.attach`, so any scene works with either variant. Scenes ship in `src/naoqi_viewer/scenes/`. `empty.xml` (checker floor, one light) is the default; the other bundled scenes are listed in [api.md](api.md). `load_world` takes a bundled scene name or a path to a user file. With `props=True` (sim mode) it also appends the props pool to the scene's spec before compiling, hidden mocap bodies a caller shows and moves at runtime ([props.md](props.md)); mirror mode passes `False` and gets the scene as written.
+The model holds the robot only. A scene is an MJCF file with the world around it (floor, lights, objects). `load_world(scene, variant, robot=...)` attaches the robot into the scene with `MjSpec.attach`, so any scene works with either variant. Scenes ship in `src/naoqi_viewer/scenes/`. `empty.xml` (checker floor, one light) is the default; the other bundled scenes are listed in [api.md](api.md). `load_world` takes a bundled scene name or a path to a user file. With `props=True` (sim mode) it also appends the props pool to the scene's spec before compiling, hidden mocap bodies a caller shows and moves at runtime ([props.md](props.md)); mirror mode passes `False` and gets the scene as written.
 
 ### Runtime API (`model.py`)
 
 ```python
-JOINT_NAMES: tuple[str, ...]                        # the 26 names above, NAOqi order
-TOUCH_ZONES: Mapping[str, str]                      # zone geom name -> ALMemory key (Touch zones)
+JOINT_NAMES: tuple[str, ...]                        # the NAO's 26 names above, NAOqi order
+TOUCH_ZONES: Mapping[str, str]                      # every robot's zone geom name -> ALMemory key (Touch zones)
+Robot = Literal["nao", "pepper"]
+ROBOTS: Mapping[Robot, RobotModel]                  # The robots
 Variant = Literal["auto", "placeholder", "aldebaran"]
 
-def resolve_variant(variant: Variant = "auto") -> Literal["placeholder", "aldebaran"]
-def load_world(scene: str | Path | None = None, variant: Variant = "auto", name: str | None = None, *, props: bool = False) -> mujoco.MjModel
+def robot_for_type(robot_type: str | None) -> Robot | None    # RobotConfig/Body/Type -> robot
+def resolve_variant(variant: Variant = "auto", robot: Robot = "nao") -> Literal["placeholder", "aldebaran"]
+def load_world(scene: str | Path | None = None, variant: Variant = "auto", name: str | None = None, *, robot: Robot = "nao", props: bool = False) -> mujoco.MjModel
 
 @dataclass(frozen=True)
 class NaoPose:
@@ -105,17 +155,19 @@ class PoseWriter:
     def apply(self, data: mujoco.MjData, pose: NaoPose) -> None     # writes qpos, finger couplings, runs mj_kinematics + mj_camlight
 ```
 
-- `resolve_variant("auto")` returns `"aldebaran"` when [meshes.md](meshes.md) reports an installed, accepted mesh set, and `"placeholder"` otherwise. Asking for `"aldebaran"` when the meshes are missing raises an error that names `naoqi-viewer fetch-meshes`.
-- `load_world` loads `nao.xml` as an `MjSpec`. For `"aldebaran"` it swaps the visuals ([meshes.md](meshes.md)), then attaches the robot into the scene and compiles. `name`, when given, becomes the compiled model's name, which MuJoCo's viewer shows as its window title ([viewer.md](viewer.md)).
+- `resolve_variant("auto", robot)` returns `"aldebaran"` when [meshes.md](meshes.md) reports that robot's meshes installed and accepted, and `"placeholder"` otherwise. Asking for `"aldebaran"` when they are missing raises an error that names the robot and `naoqi-viewer fetch-meshes --robot <robot>`.
+- `load_world` loads the robot's model as an `MjSpec`. For `"aldebaran"` it swaps the visuals ([meshes.md](meshes.md)), then attaches the robot into the scene and compiles. `name`, when given, becomes the compiled model's name, which MuJoCo's viewer shows as its window title ([viewer.md](viewer.md)).
 - `PoseWriter.apply` runs `mj_camlight` after `mj_kinematics`, because `mj_kinematics` doesn't pose the cameras and the head-camera renders need them.
 - `PoseWriter.apply` ignores names the model doesn't know (logged once) and leaves joints missing from the pose unchanged. Values outside a joint's range are written as given: the viewer shows what NAOqi reports.
 
 ### Tests
 
-`tests/test_model.py` checks the committed `nao.xml` against the vendored URDF, so a hand edit can't silently break the kinematics: the joint names and order, each joint's axis, range and parent-to-child frame, and the camera and effector frames. Forward kinematics as a whole is validated against NAOqi by [check_model.md](check_model.md).
+`tests/test_model.py` checks each committed model against its vendored URDF, so a hand edit can't silently break the kinematics: the joint names and order, each joint's axis, range and parent-to-child frame, and the camera and effector frames (with the deviations recorded above). The touch zone and camera tests below run on both robots. Forward kinematics as a whole is validated against NAOqi by [check_model.md](check_model.md), for the NAO on NAOqi 2.1 and for the Pepper on naoqi-sim's 2.5.
 
 ## Open questions
 
 1. **Effector offsets**: the exact NAOqi end-effector points (hand and foot effectors are offset from the wrist and ankle frames). These come from the URDF frames where they match, otherwise from the NAOqi documentation. `check-model` validates them. Against NAOqi 2.1 every effector now matches within 0.03 mm and 0.03°. NAOqi 2.8 is still to check.
 2. **Left and right on the hands**: following the URDF's sensor frames, a hand's `Left` sensor is on its robot-left side (+y) and `Right` on its robot-right side, for both hands. Touching a real NAO's hands would confirm NAOqi names them so.
 3. **NAO V6**: v1 is V5 geometry. Whether V6 (NAOqi 2.8) needs its own URDF and camera field of view is open.
+4. **Pepper MP and B2C**: the URDF is an MP Pepper's, the sim a B2C's, and `check-model` passes against the B2C. Whether an MP Pepper (body 1.0.0) differs, and whether a real Pepper agrees with the sim, is unchecked: no real Pepper is at hand.
+5. **A Pepper's depth and stereo cameras**: not in the model until a caller needs their renders.

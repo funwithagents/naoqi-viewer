@@ -6,16 +6,17 @@ from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager, suppress
 
 import pytest
-from mock_naoqi import MockNaoqi, Target
+from mock_naoqi import PEPPER_KEYS, MockNaoqi, Target
 from rates import assert_rate_settles
 
-from naoqi_viewer.model import JOINT_NAMES
+from naoqi_viewer.model import JOINT_NAMES, PEPPER_JOINT_NAMES
 from naoqi_viewer.source import (
     NaoqiSource,
     Sample,
     TargetInfo,
     connect,
     normalize_url,
+    wait_for_target,
 )
 
 RED_V5 = {  # as read on a red NAO V5 under NAOqi 2.1.4.13
@@ -98,19 +99,29 @@ def test_commanded_angles_when_requested(mock_naoqi: tuple[str, MockNaoqi]):
         assert sample.commanded.torso_pos == sample.pose.torso_pos
 
 
-def test_unknown_body_names_are_left_out_and_logged_once(
-    caplog: pytest.LogCaptureFixture,
-):
+def test_every_body_name_reaches_the_samples():
+    # Which names a model knows is PoseWriter's business: one source serves either robot.
     mock = MockNaoqi(body_names=(*JOINT_NAMES, "LFoo")).start()
     try:
-        with (
-            caplog.at_level(logging.INFO, logger="naoqi_viewer.source"),
-            closing(NaoqiSource(mock.url)) as src,
-        ):
+        mock.set_pose({"LFoo": 0.4})
+        with closing(NaoqiSource(mock.url)) as src:
             first_sample(src)
-            wait_until(lambda: latest(src).seq >= 5)
-            assert "LFoo" not in latest(src).pose.angles
-        assert len([r for r in caplog.records if "LFoo" in r.getMessage()]) == 1
+            assert latest(src).pose.angles["LFoo"] == pytest.approx(0.4)
+    finally:
+        mock.close()
+
+
+def test_a_peppers_body_reaches_the_samples():
+    mock = MockNaoqi(body="pepper", robot=PEPPER_KEYS).start()
+    try:
+        mock.set_pose({"KneePitch": 0.2, "WheelFL": 1.5})
+        with closing(NaoqiSource(mock.url)) as src:
+            first_sample(src)
+            angles = latest(src).pose.angles
+            assert set(angles) == set(PEPPER_JOINT_NAMES)
+            assert angles["KneePitch"] == pytest.approx(0.2)
+            assert angles["WheelFL"] == pytest.approx(1.5)
+            assert src.info is not None and src.info.robot_kind == "pepper"
     finally:
         mock.close()
 
@@ -170,6 +181,8 @@ def test_target_identification(
             },
             (None, None, "BlueP326C", None),
         ),
+        # A Pepper: its body is Juliette, its colour keys hold 0, which names none.
+        ("naoqi-sim", PEPPER_KEYS, ("Juliette", "1.1.0", None, "Pepper (body 1.1.0)")),
     ],
 )
 def test_robot_identification(
@@ -198,7 +211,10 @@ def test_robot_identification(
     [
         ("Nao", "5.0.0", "NAO V5"),
         ("Nao", "3.3.0", "NAO V3.3"),
-        ("Pepper", "1.8", "Pepper V1.8"),
+        ("Juliette", "1.1.0", "Pepper (body 1.1.0)"),  # a Pepper's body version, as is
+        ("Pepper", "1.8", "Pepper (body 1.8)"),
+        ("Juliette", None, "Pepper"),
+        ("Romeo", "1.0.0", "Romeo V1"),
         ("Nao", "6.0.0-rc", "NAO 6.0.0-rc"),
         ("Nao", "6", "NAO 6"),
         (None, None, None),
@@ -395,3 +411,64 @@ def test_connect_stops_when_cancelled():
     with pytest.raises(ConnectionError, match="cancelled"):
         connect(free_url(), cancel=cancel)
     assert time.monotonic() - started < 0.5
+
+
+# --- wait_for_target ------------------------------------------------------------------
+
+
+def test_wait_for_target_returns_once_naoqi_answers(caplog: pytest.LogCaptureFixture):
+    mock = MockNaoqi(target="naoqi-sim", robot=PEPPER_KEYS, body="pepper")
+    mock.url = free_url()
+    infos: list[TargetInfo] = []
+    with caplog.at_level(logging.INFO, logger="naoqi_viewer.source"):
+        waiting = threading.Thread(
+            target=lambda: infos.append(wait_for_target(mock.url))
+        )
+        waiting.start()
+        # Until it has said it waits: one failed attempt is instant here, 2 s on Windows.
+        deadline = time.monotonic() + 10
+        while not any("waiting for it" in r.getMessage() for r in caplog.records):
+            assert time.monotonic() < deadline, "the wait was never said"
+            time.sleep(0.05)
+        assert not infos
+        mock.start()
+        try:
+            waiting.join(timeout=10)
+        finally:
+            mock.close()
+    assert infos and infos[0].robot_kind == "pepper"
+    assert infos[0].target == "naoqi-sim"
+    # Said as it waits: a warning first, then INFO lines.
+    waits = [r for r in caplog.records if "NAOqi at" in r.getMessage()]
+    assert waits[0].levelno == logging.WARNING
+    assert (
+        "no NAOqi at" in waits[0].getMessage()
+        and "waiting for it" in waits[0].getMessage()
+    )
+    assert all(r.levelno == logging.INFO for r in waits[1:])
+
+
+def test_wait_for_target_gives_up_past_its_timeout():
+    url = free_url()
+    started = time.monotonic()
+    with pytest.raises(TimeoutError, match=f"no NAOqi at {url} within 1 s"):
+        wait_for_target(url, timeout=1.0)
+    assert time.monotonic() - started < 3
+
+
+def test_wait_for_target_stops_when_cancelled():
+    cancel = threading.Event()
+    errors: list[Exception] = []
+
+    def wait() -> None:
+        try:
+            wait_for_target(free_url(), cancel=cancel)
+        except ConnectionError as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=wait, daemon=True)
+    thread.start()
+    time.sleep(0.3)
+    cancel.set()
+    thread.join(timeout=2)
+    assert not thread.is_alive() and errors

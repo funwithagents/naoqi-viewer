@@ -3,6 +3,7 @@ import os
 import socket
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
@@ -12,7 +13,7 @@ from typing import NoReturn
 import mujoco
 import numpy as np
 import pytest
-from mock_naoqi import MockNaoqi
+from mock_naoqi import PEPPER_KEYS, MockNaoqi
 
 from naoqi_viewer import (
     NaoqiSettings,
@@ -343,9 +344,11 @@ def test_a_headless_viewer_that_cannot_render_is_a_startup_error(
 
     monkeypatch.setattr(viewer_process, "_check_offscreen", no_gl)
     monkeypatch.setenv("MUJOCO_GL", "egl")
-    assert main(['{"mode": "sim", "headless": true}']) == 1
+    # The robot named, so the viewer doesn't wait for a NAOqi first.
+    assert main(['{"mode": "sim", "headless": true, "world": {"robot": "nao"}}']) == 1
     out = capsys.readouterr().out.strip()
-    assert out.startswith(
+    assert out.splitlines()[0] == "NAOQI_VIEWER_ROBOT nao"
+    assert out.splitlines()[1].startswith(
         "NAOQI_VIEWER_ERROR a headless viewer cannot render offscreen with MUJOCO_GL=egl "
         "(RuntimeError: no OpenGL context)"
     )
@@ -424,6 +427,71 @@ def wait_for_pose(viewer: NaoqiViewer, after: int = 0) -> int:
         assert time.monotonic() < deadline, "no pose from the mock NAOqi"
         time.sleep(0.05)
     return seq
+
+
+def _free_url() -> str:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return f"tcp://127.0.0.1:{sock.getsockname()[1]}"
+
+
+@pytest.mark.usefixtures("offscreen_gl")
+def test_a_headless_viewer_on_a_pepper_draws_a_pepper():
+    mock = MockNaoqi(target="naoqi-sim", robot=PEPPER_KEYS, body="pepper").start()
+    try:
+        mock.set_pose({"HeadPitch": 0.3, "KneePitch": 0.2})
+        with NaoqiViewer(headless_config(mock.url)) as viewer:
+            wait_for_pose(viewer)
+            status = viewer.status()
+            assert (status.robot_model, status.robot) == (
+                "pepper",
+                "Pepper (body 1.1.0)",
+            )
+            frame = viewer.camera_frame("top", 320, 240)
+            assert frame.image.std() > 10  # its own head cameras render
+    finally:
+        mock.close()
+
+
+@pytest.mark.usefixtures("offscreen_gl")
+def test_a_target_naming_no_robot_draws_a_nao(mock_naoqi: tuple[str, MockNaoqi]):
+    url, _ = mock_naoqi  # a desktop naoqi-bin: no RobotConfig/ keys
+    with NaoqiViewer(headless_config(url)) as viewer:
+        assert viewer.status().robot_model == "nao"
+
+
+@pytest.mark.usefixtures("offscreen_gl")
+def test_launch_waits_for_naoqi_before_the_viewer_opens():
+    mock = MockNaoqi(robot=PEPPER_KEYS, body="pepper")
+    mock.url = _free_url()
+    viewer = NaoqiViewer(headless_config(mock.url))
+    launched = threading.Event()
+    thread = threading.Thread(target=lambda: (viewer.launch(), launched.set()))
+    thread.start()
+    try:
+        assert not launched.wait(2.0)  # no NAOqi yet: no viewer
+        mock.start()
+        assert launched.wait(30), "launch() did not return once NAOqi answered"
+        assert viewer.status().robot_model == "pepper"
+    finally:
+        thread.join(30)
+        viewer.close()
+        mock.close()
+
+
+@pytest.mark.usefixtures("offscreen_gl")
+def test_a_named_robot_opens_without_naoqi():
+    config = replace(
+        headless_config(_free_url()),
+        world=WorldSettings(scene="table", variant="placeholder", robot="pepper"),
+    )
+    with NaoqiViewer(config) as viewer:
+        status = viewer.status()
+        assert (status.robot_model, status.target, status.pose_seq) == (
+            "pepper",
+            None,
+            0,
+        )
 
 
 @pytest.mark.usefixtures("offscreen_gl")
@@ -568,7 +636,38 @@ def test_a_scene_using_a_props_name_is_a_startup_error(
         '<mujoco><worldbody><body name="face_2"><geom size="0.1"/></body></worldbody></mujoco>'
     )
     config = NaoqiViewerConfig(
-        mode="sim", world=WorldSettings(scene=str(scene), variant="placeholder")
+        mode="sim",
+        world=WorldSettings(scene=str(scene), variant="placeholder", robot="nao"),
     )
     assert main([json.dumps(config.to_dict())]) == 1
     assert "'face_2', a name reserved for the props pool" in capsys.readouterr().out
+
+
+def test_a_viewer_that_gives_up_waiting_exits_cleanly():
+    # It exits while its stdin watcher is still reading: the interpreter must not abort
+    # closing stdin (SIGABRT, a crash report on macOS), only return the startup error.
+    config = NaoqiViewerConfig(naoqi=NaoqiSettings(url=_free_url()), robot_timeout_s=1)
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "naoqi_viewer.viewer_process",
+            json.dumps(config.to_dict()),
+        ],
+        stdin=subprocess.PIPE,  # kept open, as launch() keeps it: the caller is still there
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        returncode = process.wait(timeout=30)
+        assert process.stdout is not None and process.stderr is not None
+        out, err = process.stdout.read(), process.stderr.read()
+    finally:
+        if process.stdin is not None:
+            process.stdin.close()
+        if process.poll() is None:
+            process.kill()
+    assert returncode == 1, err[-2000:]
+    assert "NAOQI_VIEWER_ERROR no NAOqi at" in out
+    assert "waiting for it" in err  # said while it waited

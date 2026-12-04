@@ -33,6 +33,10 @@ ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
 ```
 
+## Pepper URDF (`ros-naoqi/pepper_robot`)
+
+`third_party/pepper_description/pepper.urdf` is vendored unmodified from [ros-naoqi/pepper_robot](https://github.com/ros-naoqi/pepper_robot), with the package's `package.xml` (see `third_party/pepper_description/SOURCE`). The Pepper model `src/naoqi_viewer/models/pepper.xml` is derived from it: kinematics, joint limits, masses and inertias. The package is distributed under the Apache License, Version 2.0, as its `package.xml` states (`<license>Apache 2.0</license>`); the upstream repository carries no separate LICENSE or NOTICE file. The license's text is at https://www.apache.org/licenses/LICENSE-2.0 and in this repository's `LICENSE`.
+
 ## Portraits (NASA, public domain)
 
 `src/naoqi_viewer/portraits/*.png` are crops of four NASA photographs on Wikimedia Commons, the faces of the props' pool (specs/props.md). As works of a U.S. federal government agency they are in the public domain; each source and author is listed in `src/naoqi_viewer/portraits/ATTRIBUTION.md`.

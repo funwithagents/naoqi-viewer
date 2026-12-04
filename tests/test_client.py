@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 import subprocess
 import sys
 import threading
@@ -59,6 +60,7 @@ def test_launch_handshake_and_status(ops_file: Path):
             naoqi_version="0.3.0",
             robot="NAO V6",
             robot_color=None,
+            robot_model="pepper",
             url=URL,
             variant="placeholder",
             rate=50.0,
@@ -75,11 +77,12 @@ def test_status_from_a_viewer_process_without_the_robot_fields(
     monkeypatch.setenv("NAOQI_FAKE_VIEWER_NO_ROBOT", "1")
     with NaoqiViewer(SIM) as viewer:
         status = viewer.status()
-    assert (status.robot, status.robot_color, status.naoqi_version) == (
-        None,
-        None,
-        "0.3.0",
-    )
+    assert (
+        status.robot,
+        status.robot_color,
+        status.robot_model,
+        status.naoqi_version,
+    ) == (None, None, "nao", "0.3.0")  # an older viewer process draws a NAO
 
 
 def test_the_config_reaches_the_viewer_process_intact(
@@ -205,11 +208,94 @@ def test_launch_times_out_and_stops_the_viewer_process(monkeypatch: pytest.Monke
 
     monkeypatch.setattr(subprocess, "Popen", recording_popen)
     started = time.monotonic()
+    config = NaoqiViewerConfig(launch_timeout_s=1, world=WorldSettings(robot="nao"))
     with pytest.raises(LaunchError, match="wasn't ready within 1 s") as raised:
-        NaoqiViewer(NaoqiViewerConfig(launch_timeout_s=1)).launch()
+        NaoqiViewer(config).launch()
     assert time.monotonic() - started < 5
     assert "never ready" in str(raised.value)
     assert processes[0].poll() is not None  # not left running
+
+
+def _recording_popen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[subprocess.Popen[str]]:
+    processes: list[subprocess.Popen[str]] = []
+    real_popen = subprocess.Popen
+
+    def recording_popen(*args, **kwargs):
+        process = real_popen(*args, **kwargs)
+        processes.append(process)
+        return process
+
+    monkeypatch.setattr(subprocess, "Popen", recording_popen)
+    return processes
+
+
+def test_the_window_timeout_counts_from_the_robot(monkeypatch: pytest.MonkeyPatch):
+    # The robot is known, then the window never comes: launch_timeout_s, not robot_timeout_s.
+    monkeypatch.setenv("NAOQI_FAKE_VIEWER", "hang-after-robot")
+    processes = _recording_popen(monkeypatch)
+    config = NaoqiViewerConfig(launch_timeout_s=1, robot_timeout_s=30)
+    started = time.monotonic()
+    with pytest.raises(LaunchError, match="wasn't ready within 1 s"):
+        NaoqiViewer(config).launch()
+    assert time.monotonic() - started < 5
+    assert processes[0].poll() is not None
+
+
+def test_launch_gives_up_on_a_robot_that_never_answers(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    monkeypatch.setenv("NAOQI_FAKE_VIEWER", "no-robot")
+    processes = _recording_popen(monkeypatch)
+    config = NaoqiViewerConfig(launch_timeout_s=1, robot_timeout_s=1)
+    with (
+        caplog.at_level(logging.WARNING, logger="naoqi_viewer.viewer_process"),
+        pytest.raises(LaunchError, match=f"no robot within 1 s: NAOqi at {URL}"),
+    ):
+        NaoqiViewer(config).launch()
+    assert processes[0].poll() is not None  # not left waiting
+    # The waiting reached the caller's log as it happened.
+    assert any("waiting for it" in r.getMessage() for r in caplog.records)
+
+
+def test_an_interrupted_launch_stops_the_waiting_viewer(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("NAOQI_FAKE_VIEWER", "no-robot")
+    processes = _recording_popen(monkeypatch)
+
+    def interrupted(output: object, timeout: float | None) -> str | None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(client, "_next_line", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        NaoqiViewer(NaoqiViewerConfig()).launch()
+    assert processes[0].poll() is not None
+
+
+def test_a_waiting_viewer_leaves_with_its_caller():
+    # The caller's pipe closing (its process ending) ends a viewer still waiting for its robot.
+    process = subprocess.Popen(
+        [sys.executable, str(FAKE_VIEWER), json.dumps(NaoqiViewerConfig().to_dict())],
+        env={**os.environ, "NAOQI_FAKE_VIEWER": "no-robot"},
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    time.sleep(0.3)
+    assert process.poll() is None
+    assert process.stdin is not None
+    process.stdin.close()
+    assert process.wait(timeout=5) == 1
+
+
+def test_a_viewer_process_announcing_no_robot_still_launches(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("NAOQI_FAKE_VIEWER", "no-robot-line")
+    with NaoqiViewer(SIM) as viewer:
+        assert viewer.running
 
 
 def test_protocol_mismatch_is_a_launch_error(monkeypatch: pytest.MonkeyPatch):

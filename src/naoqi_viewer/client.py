@@ -41,6 +41,7 @@ _LEVELS = {
 _STDERR_TAIL_LINES = 50
 _STOP_TIMEOUT = 5.0  # s for the viewer process to exit after `stop`
 _KILL_TIMEOUT = 2.0
+_WAIT_SLICE = 0.25  # s: an unbounded wait polls, so Ctrl-C reaches it on every platform
 
 Camera = Literal["top", "bottom"]
 
@@ -76,13 +77,19 @@ class ViewerStatus:
     )  # the colour the robot names, "RedP185C"; None if it names none
     url: str
     variant: str  # placeholder / aldebaran
+    robot_model: str  # the robot the window draws: nao / pepper
     rate: float  # pose updates per second
     pose_seq: int
     data_age: float | None  # s; None before the first sample
 
 
-# Status fields added within protocol 2: None from a viewer process that doesn't send them.
-_ADDED_STATUS = frozenset({"robot", "robot_color"})
+# Status fields added within protocol 2, and their value from a viewer process that doesn't
+# send them (one from before Pepper draws a NAO).
+_ADDED_STATUS: dict[str, Any] = {
+    "robot": None,
+    "robot_color": None,
+    "robot_model": "nao",
+}
 
 
 def _floats(value: Any) -> Any:
@@ -191,11 +198,23 @@ def _viewer_env(config: NaoqiViewerConfig) -> dict[str, str]:
     return env
 
 
+def _next_line(output: "_ProcessOutput", timeout: float | None) -> str | None:
+    """The next protocol line (None: the process exited without one). Raises queue.Empty past
+    `timeout`; without one, waits in slices so that Ctrl-C interrupts it."""
+    if timeout is not None:
+        return output.protocol_line.get(timeout=timeout)
+    while True:
+        try:
+            return output.protocol_line.get(timeout=_WAIT_SLICE)
+        except queue.Empty:
+            continue
+
+
 class _ProcessOutput:
     """Drains the viewer process's stdout and stderr on threads; relays stderr to logging."""
 
     def __init__(self, process: subprocess.Popen[str]) -> None:
-        self.protocol_line: queue.Queue[str | None] = queue.Queue(maxsize=1)
+        self.protocol_line: queue.Queue[str | None] = queue.Queue()
         self._tail: deque[str] = deque(maxlen=_STDERR_TAIL_LINES)
         assert process.stdout is not None and process.stderr is not None
         self._stdout = threading.Thread(
@@ -213,12 +232,14 @@ class _ProcessOutput:
         return "\n".join(self._tail)
 
     def _read_stdout(self, stream: IO[str]) -> None:
-        # libqi writes its own log lines to stdout, so the ready (or error) line isn't
-        # necessarily the first one: pick it out and relay everything else.
+        # libqi writes its own log lines to stdout, so the robot, ready and error lines aren't
+        # necessarily the first ones: pick them out and relay everything else.
         announced = False
         for raw in stream:
             line = raw.rstrip("\n")
-            if not announced and line.startswith(
+            if not announced and line.startswith(protocol.ROBOT_PREFIX):
+                self.protocol_line.put(line)
+            elif not announced and line.startswith(
                 (protocol.READY_PREFIX, protocol.ERROR_PREFIX)
             ):
                 self.protocol_line.put(line)
@@ -265,6 +286,7 @@ class _Running:
     process: subprocess.Popen[str]
     connection: socket.socket | None
     output: _ProcessOutput
+    robot: str | None = None  # the robot the viewer process said it draws
 
 
 class NaoqiViewer:
@@ -299,20 +321,26 @@ class NaoqiViewer:
     def launch(self) -> None:
         """Start the viewer process; return once its window is up (headless: once it renders).
 
-        It returns even if NAOqi is unreachable: the viewer keeps reconnecting. Raises LaunchError
+        With `world.robot` "auto" the viewer first waits for NAOqi to name its robot (no limit
+        unless `robot_timeout_s`), the wait showing in the viewer's log; with a robot named in the
+        config it returns even if NAOqi is unreachable, the viewer reconnecting. Raises LaunchError
         if the viewer process can't start (missing scene file or meshes, no display, no offscreen
-        OpenGL for a headless viewer, timeout), and RuntimeError if this viewer is already running.
+        OpenGL for a headless viewer, no robot or no window in time), and RuntimeError if this
+        viewer is already running. Interrupted, it stops the viewer process before re-raising.
         """
         if self.running:
             raise RuntimeError(
                 "this viewer is already running; close() it first, or use another NaoqiViewer"
             )
         self.close()  # drop what's left of a previous run
-        timeout = self._config.launch_timeout_s
+        config = self._config
+        timeout = config.launch_timeout_s
         process = subprocess.Popen(
-            _viewer_command(self._config),
-            env=_viewer_env(self._config),
-            stdin=subprocess.DEVNULL,
+            _viewer_command(config),
+            env=_viewer_env(config),
+            # Never written to: it closes when this process ends, which a viewer still waiting
+            # for its robot takes as the caller gone.
+            stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             encoding="utf-8",
@@ -320,15 +348,34 @@ class NaoqiViewer:
             bufsize=1,
         )
         output = _ProcessOutput(process)
+        robot: str | None = None
+        waits_for_robot = config.world.robot == "auto"
         try:
-            line = output.protocol_line.get(timeout=timeout)
+            # First the robot (the process starting counts in the launch timeout), then the window.
+            first: float | None = timeout
+            if waits_for_robot:
+                first = (
+                    None
+                    if config.robot_timeout_s is None
+                    else config.robot_timeout_s + timeout
+                )
+            line = _next_line(output, first)
+            if line is not None and line.startswith(protocol.ROBOT_PREFIX):
+                robot = line.removeprefix(protocol.ROBOT_PREFIX).strip()
+                line = _next_line(output, timeout)
         except queue.Empty:
             _stop_process(process, grace=0)
-            raise LaunchError(
-                _with_stderr(
-                    f"the viewer process wasn't ready within {timeout:g} s", output
+            if robot is None and waits_for_robot:
+                message = (
+                    f"no robot within {config.robot_timeout_s:g} s: NAOqi at "
+                    f"{config.naoqi.url} didn't answer"
                 )
-            ) from None
+            else:
+                message = f"the viewer process wasn't ready within {timeout:g} s"
+            raise LaunchError(_with_stderr(message, output)) from None
+        except BaseException:  # Ctrl-C while waiting: the viewer process goes with us
+            _stop_process(process, grace=0)
+            raise
         if line is None or not line.startswith(protocol.READY_PREFIX):
             _stop_process(process, grace=_KILL_TIMEOUT)
             if line is None:
@@ -343,7 +390,7 @@ class NaoqiViewer:
         )
         connection.settimeout(None)
         with self._lock:
-            self._running = _Running(process, connection, output)
+            self._running = _Running(process, connection, output, robot)
         try:
             hello, _ = self._request("hello")
         except (ViewerClosed, RuntimeError) as exc:
@@ -390,7 +437,9 @@ class NaoqiViewer:
     def status(self) -> ViewerStatus:
         header, _ = self._request("status")
         fields: dict[str, Any] = {
-            name: header.get(name) if name in _ADDED_STATUS else header[name]
+            name: header.get(name, _ADDED_STATUS[name])
+            if name in _ADDED_STATUS
+            else header[name]
             for name in ViewerStatus.__dataclass_fields__
         }
         return ViewerStatus(**fields)
@@ -426,6 +475,8 @@ class NaoqiViewer:
                 pass  # already gone
             running.connection.close()
         _stop_process(running.process, grace=_STOP_TIMEOUT)
+        if running.process.stdin is not None:
+            running.process.stdin.close()
 
     def __enter__(self) -> Self:
         if not self.running:

@@ -11,18 +11,24 @@ from mesh_archive import install_fake_release
 
 from naoqi_viewer import meshes
 from naoqi_viewer import model as nao_model
+from naoqi_viewer.config import Robot
 from naoqi_viewer.model import (
     JOINT_NAMES,
+    PEPPER_JOINT_NAMES,
+    ROBOTS,
     TOUCH_ZONES,
     NaoPose,
     PoseWriter,
     load_world,
     resolve_variant,
+    robot_for_type,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _URDF = _REPO_ROOT / "third_party" / "nao_description" / "nao.urdf"
+_PEPPER_URDF = _REPO_ROOT / "third_party" / "pepper_description" / "pepper.urdf"
 _NAO_XML = Path(nao_model.__file__).parent / "models" / "nao.xml"
+_TWO_YES = "yes\nyes\n"
 
 # nao.xml site or camera -> the URDF link whose frame it reproduces.
 _SITE_FRAMES = {
@@ -43,10 +49,9 @@ _CAMERA_FRAMES = {"CameraTop": "CameraTop_frame", "CameraBottom": "CameraBottom_
 _URDF_CORRECTIONS = {"RArm": np.array([0.0, 0.0, -0.00018])}
 
 
-@pytest.fixture(scope="module")
-def urdf_model() -> mujoco.MjModel:
-    """The vendored URDF as MuJoCo loads it, frames kept, meshes stripped: the kinematic reference."""
-    root = ET.parse(_URDF).getroot()
+def _load_urdf(path: Path) -> mujoco.MjModel:
+    """A vendored URDF as MuJoCo loads it, frames kept, meshes stripped: the kinematic reference."""
+    root = ET.parse(path).getroot()
     for link in root.findall("link"):
         for tag in ("visual", "collision"):
             for element in link.findall(tag):
@@ -57,8 +62,20 @@ def urdf_model() -> mujoco.MjModel:
 
 
 @pytest.fixture(scope="module")
+def urdf_model() -> mujoco.MjModel:
+    return _load_urdf(_URDF)
+
+
+@pytest.fixture(scope="module")
 def world() -> mujoco.MjModel:
     return load_world(variant="placeholder")
+
+
+@pytest.fixture(scope="module", params=["nao", "pepper"])
+def any_world(request: pytest.FixtureRequest) -> tuple[Robot, mujoco.MjModel]:
+    """Each robot's placeholder model, for the tests that hold for both."""
+    robot: Robot = request.param
+    return robot, load_world(variant="placeholder", robot=robot)
 
 
 def _hinge_names(model: mujoco.MjModel) -> list[str]:
@@ -159,6 +176,170 @@ def test_forward_kinematics_match_the_urdf(
             np.testing.assert_allclose(
                 rot_o[:, 1], rot_t[:, 2], atol=1e-5, err_msg=camera
             )
+
+
+# --- The Pepper against its URDF ------------------------------------------------------
+
+# pepper.xml site or camera -> the URDF link whose frame it reproduces, and its offset from that
+# frame where pepper.xml deliberately departs from the URDF (specs/model.md, The Pepper):
+# NAOqi's LArm/RArm and Leg effectors, measured on naoqi-sim's Pepper.
+_PEPPER_SITE_FRAMES = {
+    "Head": ("Head", np.zeros(3)),
+    "LArm": ("l_gripper", np.array([0.0445, 0.0, -0.0303])),
+    "RArm": ("r_gripper", np.array([0.0445, 0.0, -0.0303])),
+    "Leg": ("base_footprint", np.array([0.0062, 0.0, 0.0])),
+    "imu": ("ImuTorsoAccelerometer_frame", np.zeros(3)),
+}
+# pepper.xml's HeadPitch stops where NAOqi's does, not at the URDF's 0.637045.
+_PEPPER_RANGES = {"HeadPitch": (-0.706858, 0.4451)}
+
+
+@pytest.fixture(scope="module")
+def pepper() -> mujoco.MjModel:
+    return load_world(variant="placeholder", robot="pepper")
+
+
+@pytest.fixture(scope="module")
+def pepper_urdf() -> mujoco.MjModel:
+    return _load_urdf(_PEPPER_URDF)
+
+
+def test_pepper_joints_match_the_urdf_names_axes_and_ranges(
+    pepper: mujoco.MjModel, pepper_urdf: mujoco.MjModel
+):
+    assert len(PEPPER_JOINT_NAMES) == 20
+    assert set(_hinge_names(pepper)) == set(_hinge_names(pepper_urdf))
+    for name in PEPPER_JOINT_NAMES:
+        ours, theirs = pepper.joint(name), pepper_urdf.joint(name)
+        np.testing.assert_allclose(ours.axis, theirs.axis, atol=1e-6, err_msg=name)
+        if name.startswith("Wheel"):  # continuous: no range
+            assert not pepper.jnt_limited[ours.id], name
+            continue
+        expected = _PEPPER_RANGES.get(name, tuple(theirs.range))
+        np.testing.assert_allclose(ours.range, expected, atol=1e-5, err_msg=name)
+
+
+def test_pepper_forward_kinematics_match_the_urdf(
+    pepper: mujoco.MjModel, pepper_urdf: mujoco.MjModel
+):
+    ours, theirs = mujoco.MjData(pepper), mujoco.MjData(pepper_urdf)
+    rng = np.random.default_rng(11)
+    torso_ours, torso_theirs = pepper.body("torso").id, pepper_urdf.body("torso").id
+    for _ in range(20):
+        for name in _hinge_names(pepper):
+            limited = pepper.jnt_limited[pepper.joint(name).id]
+            lo, hi = pepper.joint(name).range if limited else (-1.0, 1.0)
+            value = rng.uniform(lo, hi)
+            ours.qpos[pepper.jnt_qposadr[pepper.joint(name).id]] = value
+            theirs.qpos[pepper_urdf.jnt_qposadr[pepper_urdf.joint(name).id]] = value
+        for hand in ("LHand", "RHand"):  # the gripper frames rotate with the hand joint
+            ours.qpos[pepper.jnt_qposadr[pepper.joint(hand).id]] = 0.0
+            theirs.qpos[pepper_urdf.jnt_qposadr[pepper_urdf.joint(hand).id]] = 0.0
+        mujoco.mj_kinematics(pepper, ours)
+        mujoco.mj_camlight(pepper, ours)
+        mujoco.mj_kinematics(pepper_urdf, theirs)
+
+        for b in range(pepper.nbody):
+            name = pepper.body(b).name
+            if name in ("world", "torso"):
+                continue
+            pos_o, rot_o = _relative_to(ours, torso_ours, ours.xpos[b], ours.xmat[b])
+            body = pepper_urdf.body(name).id
+            pos_t, rot_t = _relative_to(
+                theirs, torso_theirs, theirs.xpos[body], theirs.xmat[body]
+            )
+            np.testing.assert_allclose(pos_o, pos_t, atol=1e-5, err_msg=name)
+            np.testing.assert_allclose(rot_o, rot_t, atol=1e-5, err_msg=name)
+
+        for site, (frame, offset) in _PEPPER_SITE_FRAMES.items():
+            frame_id = pepper_urdf.body(frame).id
+            frame_pos = (
+                theirs.xpos[frame_id] + theirs.xmat[frame_id].reshape(3, 3) @ offset
+            )
+            pos_o, _ = _relative_to(
+                ours, torso_ours, ours.site(site).xpos, ours.site(site).xmat
+            )
+            pos_t, _ = _relative_to(
+                theirs, torso_theirs, frame_pos, theirs.xmat[frame_id]
+            )
+            np.testing.assert_allclose(pos_o, pos_t, atol=1e-5, err_msg=site)
+
+        for camera in ("CameraTop", "CameraBottom"):
+            frame_id = pepper_urdf.body(f"{camera}_frame").id
+            pos_o, rot_o = _relative_to(
+                ours, torso_ours, ours.cam(camera).xpos, ours.cam(camera).xmat
+            )
+            pos_t, rot_t = _relative_to(
+                theirs, torso_theirs, theirs.xpos[frame_id], theirs.xmat[frame_id]
+            )
+            np.testing.assert_allclose(pos_o, pos_t, atol=1e-5, err_msg=camera)
+            np.testing.assert_allclose(
+                -rot_o[:, 2], rot_t[:, 0], atol=1e-5, err_msg=camera
+            )
+            np.testing.assert_allclose(
+                rot_o[:, 1], rot_t[:, 2], atol=1e-5, err_msg=camera
+            )
+
+
+def test_pepper_cameras_have_naoqis_field_of_view(pepper: mujoco.MjModel):
+    for camera in ("CameraTop", "CameraBottom"):
+        assert pepper.cam(camera).fovy[0] == pytest.approx(44.3)
+
+
+def test_pepper_fingers_follow_their_hand(pepper: mujoco.MjModel):
+    data = mujoco.MjData(pepper)
+    writer = PoseWriter(pepper)
+    writer.apply(
+        data, NaoPose({"LHand": 0.7, "RHand": 0.2}, (0, 0, 0.82), (1, 0, 0, 0))
+    )
+    for side, value in (("L", 0.7), ("R", 0.2)):
+        for finger in (f"{side}Finger11", f"{side}Finger43", f"{side}Thumb2"):
+            assert data.qpos[pepper.jnt_qposadr[pepper.joint(finger).id]] == (
+                pytest.approx(0.872665 * value)
+            )
+
+
+def test_pepper_stands_on_the_floor_on_its_wheels(pepper: mujoco.MjModel):
+    data = mujoco.MjData(pepper)
+    PoseWriter(pepper).apply(data, NaoPose({}, (0, 0, 0.82), (1, 0, 0, 0)))
+    assert data.site("Leg").xpos[2] == pytest.approx(0.0, abs=1e-6)
+    for wheel in ("WheelFL_link", "WheelFR_link", "WheelB_link"):
+        geom = next(
+            g
+            for g in range(pepper.ngeom)
+            if pepper.geom_bodyid[g] == pepper.body(wheel).id
+        )
+        bottom = data.geom_xpos[geom][2] - pepper.geom_size[geom][0]
+        assert bottom == pytest.approx(0.0, abs=1e-3), wheel
+
+
+@pytest.mark.parametrize(
+    ("robot_type", "robot"),
+    [
+        ("Nao", "nao"),
+        ("nao", "nao"),
+        ("Juliette", "pepper"),  # what a Pepper's NAOqi names its body
+        (" juliette ", "pepper"),
+        ("Pepper", "pepper"),
+        ("Romeo", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_robot_for_type(robot_type: str | None, robot: str | None):
+    assert robot_for_type(robot_type) == robot
+
+
+def test_the_robots_tables_name_what_their_models_hold():
+    for robot, entry in ROBOTS.items():
+        model = load_world(variant="placeholder", robot=robot)
+        for name in entry.joint_names:
+            assert mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, name) >= 0, name
+        for site in entry.effectors:
+            assert mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_SITE, site) >= 0, site
+        spec = mujoco.MjSpec.from_file(str(entry.model_file))  # kept: its geoms need it
+        assert any(g.classname.name == entry.visual_class for g in spec.geoms)
+    assert ROBOTS["pepper"].view_distance > ROBOTS["nao"].view_distance
 
 
 def test_opening_the_hand_does_not_move_the_arm_effector(world: mujoco.MjModel):
@@ -324,10 +505,14 @@ def test_variants_without_installed_meshes(
     install_fake_release(tmp_path, monkeypatch)  # pinned, but never fetched
     assert resolve_variant() == "placeholder"
     assert resolve_variant("placeholder") == "placeholder"
-    with pytest.raises(FileNotFoundError, match="naoqi-viewer fetch-meshes"):
+    with pytest.raises(
+        FileNotFoundError, match="naoqi-viewer fetch-meshes --robot nao"
+    ):
         resolve_variant("aldebaran")
-    with pytest.raises(FileNotFoundError, match="naoqi-viewer fetch-meshes"):
+    with pytest.raises(FileNotFoundError, match="NAO meshes"):
         load_world(variant="aldebaran")
+    with pytest.raises(FileNotFoundError, match="Pepper meshes.*--robot pepper"):
+        load_world(variant="aldebaran", robot="pepper")
 
 
 class _Terminal(io.StringIO):
@@ -339,7 +524,9 @@ def test_variants_with_installed_meshes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     install_fake_release(tmp_path, monkeypatch)
-    meshes.fetch(stdin=_Terminal("yes\n"), stdout=io.StringIO())
+    meshes.fetch(robots=["nao"], stdin=_Terminal(_TWO_YES), stdout=io.StringIO())
+    # Each robot's own meshes: the NAO's don't make a Pepper "aldebaran".
+    assert resolve_variant("auto", "pepper") == "placeholder"
     assert resolve_variant() == "aldebaran"
     assert resolve_variant("aldebaran") == "aldebaran"
     assert resolve_variant("placeholder") == "placeholder"
@@ -357,19 +544,28 @@ def test_variants_with_installed_meshes(
     assert mujoco.mjtGeom.mjGEOM_MESH not in visual_types(
         load_world(variant="placeholder")
     )
+    meshes.fetch(robots=["pepper"], stdin=_Terminal(_TWO_YES), stdout=io.StringIO())
+    assert visual_types(load_world(variant="auto", robot="pepper")) == {
+        mujoco.mjtGeom.mjGEOM_MESH
+    }
 
 
-def test_visual_and_collision_geoms_are_separated():
-    spec = mujoco.MjSpec.from_file(str(_NAO_XML))
+@pytest.mark.parametrize("robot", ["nao", "pepper"])
+def test_visual_and_collision_geoms_are_separated(robot: Robot):
+    spec = mujoco.MjSpec.from_file(str(ROBOTS[robot].model_file))
     model = spec.compile()
-    visual = [g for g in spec.geoms if g.classname.name == "nao_visual"]
+    visual = [g for g in spec.geoms if g.classname.name == f"{robot}_visual"]
     assert visual
     for geom in spec.geoms:
         compiled = model.geom(geom.name) if geom.name else None
-        assert geom.classname.name in ("nao_visual", "nao_collision", "nao_touch")
-        if compiled is not None and geom.classname.name == "nao_visual":
+        assert geom.classname.name in (
+            f"{robot}_visual",
+            f"{robot}_collision",
+            f"{robot}_touch",
+        )
+        if compiled is not None and geom.classname.name == f"{robot}_visual":
             assert (compiled.group, compiled.contype, compiled.conaffinity) == (1, 0, 0)
-        if compiled is not None and geom.classname.name == "nao_touch":
+        if compiled is not None and geom.classname.name == f"{robot}_touch":
             assert (compiled.group, compiled.contype, compiled.conaffinity) == (4, 0, 0)
     for g in range(model.ngeom):
         assert model.geom_group[g] in (1, 3, 4)
@@ -379,7 +575,10 @@ def test_visual_and_collision_geoms_are_separated():
             assert model.geom_contype[g] != 0
 
 
-def test_head_cameras_do_not_see_the_robots_own_head(world: mujoco.MjModel):
+def test_head_cameras_do_not_see_the_robots_own_head(
+    any_world: tuple[Robot, mujoco.MjModel],
+):
+    _, world = any_world
     data = mujoco.MjData(world)
     PoseWriter(world).apply(data, _standing({}))
     head_bodies = {world.body("Head").id, world.body("Neck").id}
@@ -409,27 +608,54 @@ def test_head_cameras_do_not_see_the_robots_own_head(world: mujoco.MjModel):
 # --- Touch zones ----------------------------------------------------------------------
 
 
-def _touch_zone_ids(model: mujoco.MjModel) -> dict[str, int]:
+def _touch_zone_ids(model: mujoco.MjModel, robot: Robot = "nao") -> dict[str, int]:
     return {
         name: mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, name)
-        for name in TOUCH_ZONES
+        for name in ROBOTS[robot].touch_zones
     }
 
 
-def test_every_naoqi_touch_sensor_has_a_zone_on_its_body():
-    model = mujoco.MjSpec.from_file(str(_NAO_XML)).compile()
-    # Each of NAO's 14 touch sensors, each on the body that carries it.
-    bodies = {
-        "Head": "Head",
-        "LHand": "l_wrist",
-        "RHand": "r_wrist",
-        "LFoot": "l_ankle",
-        "RFoot": "r_ankle",
-        "ChestBoard": "torso",
-    }
-    assert len(TOUCH_ZONES) == 14
-    for name, geom in _touch_zone_ids(model).items():
-        key = TOUCH_ZONES[name]
+# Each robot's touch sensors (14 on a NAO, 8 on a Pepper), each on the body that carries it.
+_TOUCH_BODIES: dict[Robot, tuple[int, dict[str, str]]] = {
+    "nao": (
+        14,
+        {
+            "Head": "Head",
+            "LHand": "l_wrist",
+            "RHand": "r_wrist",
+            "LFoot": "l_ankle",
+            "RFoot": "r_ankle",
+            "ChestBoard": "torso",
+        },
+    ),
+    "pepper": (
+        8,
+        {"Head": "Head", "LHand": "l_wrist", "RHand": "r_wrist", "Platform": "Tibia"},
+    ),
+}
+
+
+def test_the_touch_zones_of_every_robot_in_one_mapping():
+    for robot, entry in ROBOTS.items():
+        for name, key in entry.touch_zones.items():
+            assert TOUCH_ZONES[name] == key, (robot, name)
+    assert len(TOUCH_ZONES) == len(
+        set(ROBOTS["nao"].touch_zones) | set(ROBOTS["pepper"].touch_zones)
+    )
+    # A Pepper's bumpers, keyed as NAOqi keys them.
+    assert ROBOTS["pepper"].touch_zones["touch_Platform_FrontLeft_Bumper"] == (
+        "Device/SubDeviceList/Platform/FrontLeft/Bumper/Sensor/Value"
+    )
+
+
+@pytest.mark.parametrize("robot", ["nao", "pepper"])
+def test_every_naoqi_touch_sensor_has_a_zone_on_its_body(robot: Robot):
+    model = mujoco.MjSpec.from_file(str(ROBOTS[robot].model_file)).compile()
+    count, bodies = _TOUCH_BODIES[robot]
+    zones = ROBOTS[robot].touch_zones
+    assert len(zones) == count
+    for name, geom in _touch_zone_ids(model, robot).items():
+        key = zones[name]
         assert geom >= 0, name
         assert key.startswith("Device/SubDeviceList/") and key.endswith("/Sensor/Value")
         part = key.removeprefix("Device/SubDeviceList/").split("/")[0]
@@ -437,10 +663,13 @@ def test_every_naoqi_touch_sensor_has_a_zone_on_its_body():
         assert (model.geom_group[geom], model.geom_contype[geom]) == (4, 0)
 
 
-def test_each_zone_covers_its_placeholder_part(world: mujoco.MjModel):
+def test_each_zone_covers_its_placeholder_part(
+    any_world: tuple[Robot, mujoco.MjModel],
+):
+    robot, world = any_world
     data = mujoco.MjData(world)
     PoseWriter(world).apply(data, _standing({}))
-    zones = _touch_zone_ids(world)
+    zones = _touch_zone_ids(world, robot)
     fromto = np.zeros(6)
     for name, zone in zones.items():
         part = mujoco.mj_name2id(
@@ -462,20 +691,28 @@ def test_the_zones_stay_with_aldebarans_meshes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     install_fake_release(tmp_path, monkeypatch)
-    meshes.fetch(stdin=_Terminal("yes\n"), stdout=io.StringIO())
-    model = load_world(variant="aldebaran")
-    assert all(geom >= 0 for geom in _touch_zone_ids(model).values())
-    # The placeholder's drawn parts go with the placeholder.
-    assert mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "pad_Head_Front") == -1
+    meshes.fetch(stdin=_Terminal(_TWO_YES), stdout=io.StringIO())
+    for robot in ROBOTS:
+        model = load_world(variant="aldebaran", robot=robot)
+        assert all(geom >= 0 for geom in _touch_zone_ids(model, robot).values())
+        # The placeholder's drawn parts go with the placeholder.
+        assert (
+            mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "pad_Head_Front") == -1
+        )
 
 
-def test_head_cameras_see_none_of_the_heads_touch_zones_or_parts(world: mujoco.MjModel):
+def test_head_cameras_see_none_of_the_heads_touch_zones_or_parts(
+    any_world: tuple[Robot, mujoco.MjModel],
+):
     # The head's own sensors sit above the cameras and must stay out of their view. A hand's
     # can be seen, as the real hand is (the arms point forward at the zero pose).
+    robot, world = any_world
     data = mujoco.MjData(world)
     PoseWriter(world).apply(data, _standing({}))
     head = world.body("Head").id
-    names = [name for name in TOUCH_ZONES if world.geom(name).bodyid[0] == head]
+    names = [
+        name for name in ROBOTS[robot].touch_zones if world.geom(name).bodyid[0] == head
+    ]
     assert len(names) == 3
     touch = {world.geom(n).id for n in names} | {
         world.geom(n.replace("touch_", "pad_")).id for n in names

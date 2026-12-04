@@ -43,12 +43,25 @@ if behavior == "hang":
     log("INFO fake: never ready")
     time.sleep(60)
     sys.exit(0)
+if behavior == "no-robot":  # waits for a NAOqi that never answers, saying so
+    log(
+        "WARNING naoqi_viewer.source: no NAOqi at tcp://127.0.0.1:9559: refused; waiting for it"
+    )
+    if sys.stdin.read() == "":  # until the caller's pipe closes
+        sys.exit(1)
+if behavior == "hang-after-robot":
+    print(f"{protocol.ROBOT_PREFIX} pepper", flush=True)
+    log("INFO fake: knows its robot, never ready")
+    time.sleep(60)
+    sys.exit(0)
 
 listener = socket.create_server(("127.0.0.1", 0))
 print(
     "[W] 1791534114.227813 36619 qi.path.sdklayout: No Application was created",
     flush=True,
 )
+if behavior != "no-robot-line":  # an older viewer process announces no robot
+    print(f"{protocol.ROBOT_PREFIX} pepper", flush=True)
 print(protocol.ready_line(listener.getsockname()[1]), flush=True)
 log("INFO naoqi_viewer.source: connected to the fake NAOqi")
 log("WARNING naoqi_viewer.viewer: a warning from the viewer process")
@@ -105,7 +118,7 @@ try:
             )
             # An older viewer process sends no robot fields.
             if not os.environ.get("NAOQI_FAKE_VIEWER_NO_ROBOT"):
-                reply.update(robot="NAO V6", robot_color=None)
+                reply.update(robot="NAO V6", robot_color=None, robot_model="pepper")
         elif op == "camera_frame" and config["mode"] == "sim":
             width, height = request["width"], request["height"]
             # Each pixel encodes its row in red and its column in green, and the camera in blue.
