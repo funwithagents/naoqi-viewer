@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
@@ -30,6 +31,7 @@ from naoqi_viewer.props import (
     Shape,
 )
 
+_log = logging.getLogger(__name__)
 _process_log = logging.getLogger("naoqi_viewer.viewer_process")
 _LEVELS = {
     "DEBUG": logging.DEBUG,
@@ -42,6 +44,7 @@ _STDERR_TAIL_LINES = 50
 _STOP_TIMEOUT = 5.0  # s for the viewer process to exit after `stop`
 _KILL_TIMEOUT = 2.0
 _WAIT_SLICE = 0.25  # s: an unbounded wait polls, so Ctrl-C reaches it on every platform
+_JOIN_TIMEOUT = 2.0  # s for the connection's threads to end once it is closed
 
 Camera = Literal["top", "bottom"]
 
@@ -81,6 +84,30 @@ class ViewerStatus:
     rate: float  # pose updates per second
     pose_seq: int
     data_age: float | None  # s; None before the first sample
+
+
+@dataclass(frozen=True)
+class TouchEvent:
+    """A double-click on a touch zone in the window (viewer.md, Touch by double-click)."""
+
+    sensor: str  # as ALTouch names it: "Head/Touch/Front", "ChestBoard/Button"
+    zone: str  # the zone geom: "touch_Head_Front"
+
+
+ViewerEvent = TouchEvent  # a union as more events come
+EventHook = Callable[[ViewerEvent], None]
+
+
+def _event(header: protocol.Header) -> ViewerEvent | None:
+    """The event a message carries, or None for one this client does not know."""
+    sensor, zone = header.get("sensor"), header.get("zone")
+    if (
+        header.get("event") == "touch"
+        and isinstance(sensor, str)
+        and isinstance(zone, str)
+    ):
+        return TouchEvent(sensor, zone)
+    return None
 
 
 # Status fields added within protocol 2, and their value from a viewer process that doesn't
@@ -279,12 +306,83 @@ def _with_stderr(message: str, output: _ProcessOutput) -> str:
     return f"{message}\n--- viewer process stderr ---\n{tail}" if tail else message
 
 
+_Answer = tuple[protocol.Header, bytearray]
+
+
+class _Connection:
+    """The control connection to a viewer process. A reader thread sorts what it reads: an answer
+    goes to the request waiting for it, an event to a second thread that calls `on_event`, so a
+    callback may make requests of its own."""
+
+    def __init__(self, sock: socket.socket, on_event: EventHook | None) -> None:
+        self._sock = sock
+        self._on_event = on_event
+        self._answers: queue.Queue[_Answer | None] = queue.Queue()  # None: closed
+        self._events: queue.Queue[protocol.Header | None] = queue.Queue()
+        self._reader = threading.Thread(
+            target=self._read, name="naoqi-viewer-reader", daemon=True
+        )
+        self._dispatcher = threading.Thread(
+            target=self._dispatch, name="naoqi-viewer-events", daemon=True
+        )
+        self._reader.start()
+        self._dispatcher.start()
+
+    def request(self, header: protocol.Header, timeout: float | None = None) -> _Answer:
+        """Send a request and wait for its answer; EOFError once the connection has closed.
+        Requests are one at a time: the caller serializes them."""
+        protocol.write_message(self._sock, header)
+        try:
+            answer = self._answers.get(timeout=timeout)
+        except queue.Empty:
+            raise TimeoutError(f"no answer to {header.get('op')}") from None
+        if answer is None:
+            self._answers.put(None)  # for whoever asks next
+            raise EOFError("connection closed")
+        return answer
+
+    def close(self) -> None:
+        try:
+            self._sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass  # already closed by the peer
+        self._sock.close()
+        self._reader.join(_JOIN_TIMEOUT)
+        if threading.current_thread() is not self._dispatcher:  # close() from on_event
+            self._dispatcher.join(_JOIN_TIMEOUT)
+
+    def _read(self) -> None:
+        try:
+            while True:
+                header, payload = protocol.read_message(self._sock)
+                if "event" in header:
+                    self._events.put(header)
+                else:
+                    self._answers.put((header, payload))
+        except (OSError, EOFError, ValueError):
+            pass  # closed, by us or by the viewer process
+        finally:
+            self._answers.put(None)
+            self._events.put(None)
+
+    def _dispatch(self) -> None:
+        while (header := self._events.get()) is not None:
+            event = _event(header)
+            if event is None:
+                _log.debug("ignoring an event this client does not know: %s", header)
+            elif self._on_event is not None:
+                try:
+                    self._on_event(event)
+                except Exception:  # noqa: BLE001  # a caller's callback: log it, keep delivering
+                    _log.exception("on_event raised for %s", event)
+
+
 @dataclass
 class _Running:
     """A launched viewer process and the connection to it."""
 
     process: subprocess.Popen[str]
-    connection: socket.socket | None
+    connection: _Connection | None
     output: _ProcessOutput
     robot: str | None = None  # the robot the viewer process said it draws
 
@@ -294,25 +392,36 @@ class NaoqiViewer:
 
     The constructor has no side effects. One NaoqiViewer is one window: `launch()` again after the
     window was closed opens a new one. Calls from several threads are serialized.
+
+    `on_event` receives what the person at the window does to the robot (a `TouchEvent`), on a
+    thread of the client's own, one event at a time, in order (api.md, Events).
     """
 
-    def __init__(self, config: NaoqiViewerConfig | None = None) -> None:
+    def __init__(
+        self,
+        config: NaoqiViewerConfig | None = None,
+        *,
+        on_event: EventHook | None = None,
+    ) -> None:
         self._config = config if config is not None else NaoqiViewerConfig()
+        self._on_event = on_event
         self._running: _Running | None = None
         self._lock = threading.Lock()
         self._next_id = 0
 
     @classmethod
-    def from_dict(cls, data: Any) -> Self:
-        return cls(NaoqiViewerConfig.from_dict(data))
+    def from_dict(cls, data: Any, *, on_event: EventHook | None = None) -> Self:
+        return cls(NaoqiViewerConfig.from_dict(data), on_event=on_event)
 
     @classmethod
-    def from_json(cls, text: str) -> Self:
-        return cls(NaoqiViewerConfig.from_json(text))
+    def from_json(cls, text: str, *, on_event: EventHook | None = None) -> Self:
+        return cls(NaoqiViewerConfig.from_json(text), on_event=on_event)
 
     @classmethod
-    def from_json_file(cls, path: str | Path) -> Self:
-        return cls(NaoqiViewerConfig.from_json_file(path))
+    def from_json_file(
+        cls, path: str | Path, *, on_event: EventHook | None = None
+    ) -> Self:
+        return cls(NaoqiViewerConfig.from_json_file(path), on_event=on_event)
 
     @property
     def config(self) -> NaoqiViewerConfig:
@@ -390,7 +499,9 @@ class NaoqiViewer:
         )
         connection.settimeout(None)
         with self._lock:
-            self._running = _Running(process, connection, output, robot)
+            self._running = _Running(
+                process, _Connection(connection, self._on_event), output, robot
+            )
         try:
             hello, _ = self._request("hello")
         except (ViewerClosed, RuntimeError) as exc:
@@ -469,10 +580,9 @@ class NaoqiViewer:
             return
         if running.connection is not None:
             try:
-                protocol.write_message(running.connection, {"op": "stop", "id": 0})
-                protocol.read_message(running.connection)
+                running.connection.request({"op": "stop", "id": 0}, _STOP_TIMEOUT)
             except (OSError, EOFError):
-                pass  # already gone
+                pass  # already gone, or not answering: terminated below
             running.connection.close()
         _stop_process(running.process, grace=_STOP_TIMEOUT)
         if running.process.stdin is not None:
@@ -498,10 +608,9 @@ class NaoqiViewer:
                 raise ViewerClosed("the viewer isn't running; launch() it first")
             self._next_id += 1
             try:
-                protocol.write_message(
-                    running.connection, {"op": op, "id": self._next_id, **fields}
+                header, payload = running.connection.request(
+                    {"op": op, "id": self._next_id, **fields}
                 )
-                header, payload = protocol.read_message(running.connection)
             except (OSError, EOFError) as exc:
                 running.connection.close()
                 running.connection = None

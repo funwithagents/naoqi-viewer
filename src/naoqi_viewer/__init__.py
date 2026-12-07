@@ -6,7 +6,9 @@ from naoqi_viewer.client import (
     ModeError,
     NaoqiViewer,
     PropsClient,
+    TouchEvent,
     ViewerClosed,
+    ViewerEvent,
     ViewerStatus,
 )
 from naoqi_viewer.config import (
@@ -28,7 +30,9 @@ __all__ = [
     "PropError",
     "PropState",
     "PropsClient",
+    "TouchEvent",
     "ViewerClosed",
+    "ViewerEvent",
     "ViewerStatus",
     "WorldSettings",
 ]

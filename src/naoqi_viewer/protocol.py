@@ -9,7 +9,7 @@ import socket
 import struct
 from typing import Any
 
-PROTOCOL = 2
+PROTOCOL = 3
 READY_PREFIX = "NAOQI_VIEWER_READY"
 ERROR_PREFIX = "NAOQI_VIEWER_ERROR"
 # Printed once the viewer process knows which robot it draws, before it loads the world.

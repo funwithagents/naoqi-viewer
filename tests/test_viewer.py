@@ -26,6 +26,8 @@ from naoqi_viewer.viewer import (
     KEY_TOGGLE_CAMERAS,
     KEY_TOGGLE_MIRROR,
     KEY_TOGGLE_STATUS,
+    TOUCH_FLASH,
+    TOUCH_FLASH_RGBA,
     ViewerState,
     attribution,
     run_headless,
@@ -554,3 +556,123 @@ def test_the_people_status_line(world: mujoco.MjModel):
     assert (left.splitlines()[-1], right.splitlines()[-1]) == ("people", "NO DATA")
     people.people = People((Person(1, (1, 0, 1.6), True),), 1, time.monotonic())
     assert status_lines(state)[1].splitlines()[-1] == "1 (1 visible)"
+
+
+def double_click(
+    state: ViewerState, perturb: mujoco.MjvPerturb, body: str, world_point: np.ndarray
+) -> None:
+    """Set the perturbation as MuJoCo's double-click does: the body, and the point in its frame."""
+    body_id = state.model.body(body).id
+    perturb.select = body_id
+    perturb.localpos[:] = state.data.xmat[body_id].reshape(3, 3).T @ (
+        world_point - state.data.xpos[body_id]
+    )
+
+
+def zone_centre(state: ViewerState, zone: str) -> np.ndarray:
+    return state.data.geom_xpos[state.model.geom(zone).id].copy()
+
+
+@pytest.fixture
+def posed(world: mujoco.MjModel) -> ViewerState:
+    source = FakeSource()
+    state = ViewerState(world, source)
+    source.push({"HeadYaw": 0.3, "LShoulderPitch": 0.4})
+    state.update()
+    return state
+
+
+@pytest.mark.parametrize(
+    ("zone", "body"),
+    [
+        ("touch_Head_Front", "Head"),
+        ("touch_Head_Rear", "Head"),
+        ("touch_LHand_Back", "l_wrist"),
+        ("touch_RHand_Left", "r_wrist"),
+        ("touch_LFoot_Bumper_Right", "l_ankle"),
+    ],
+)
+def test_a_double_click_on_a_zone_is_one_touch_and_clears_the_selection(
+    posed: ViewerState, zone: str, body: str
+):
+    perturb = mujoco.MjvPerturb()
+    double_click(posed, perturb, body, zone_centre(posed, zone))
+    assert posed.take_touch(perturb, time.monotonic()) == zone
+    assert perturb.select == 0
+    # Nothing more until the next double-click, which is a second touch of the same zone.
+    assert posed.take_touch(perturb, time.monotonic()) is None
+    double_click(posed, perturb, body, zone_centre(posed, zone))
+    assert posed.take_touch(perturb, time.monotonic()) == zone
+
+
+@pytest.mark.parametrize(
+    ("zone", "body"),
+    [
+        ("touch_Head_Middle", "Head"),
+        ("touch_RHand_Back", "r_wrist"),
+        ("touch_Platform_FrontLeft_Bumper", "Tibia"),
+        ("touch_Platform_Back_Bumper", "Tibia"),
+    ],
+)
+def test_a_double_click_on_a_peppers_zone_is_a_touch(zone: str, body: str):
+    source = FakeSource()
+    state = ViewerState(load_world(variant="placeholder", robot="pepper"), source)
+    source.push({"HeadYaw": 0.3, "HipPitch": -0.2})
+    state.update()
+    perturb = mujoco.MjvPerturb()
+    double_click(state, perturb, body, zone_centre(state, zone))
+    assert state.take_touch(perturb, time.monotonic()) == zone
+
+
+def test_a_double_click_off_the_zones_is_no_touch_and_keeps_the_selection(
+    posed: ViewerState,
+):
+    perturb = mujoco.MjvPerturb()
+    # The arm, where no sensor is.
+    double_click(
+        posed, perturb, "LBicep", posed.data.xpos[posed.model.body("LBicep").id]
+    )
+    assert posed.take_touch(perturb, time.monotonic()) is None
+    assert perturb.select == posed.model.body("LBicep").id
+    # Then a zone on another body: a new selection, so a touch.
+    double_click(posed, perturb, "Head", zone_centre(posed, "touch_Head_Middle"))
+    assert posed.take_touch(perturb, time.monotonic()) == "touch_Head_Middle"
+    # The floor (the world body) selects nothing.
+    perturb.select = 0
+    assert posed.take_touch(perturb, time.monotonic()) is None
+
+
+def test_a_double_click_on_a_prop_is_no_touch():
+    world = load_world(variant="placeholder", props=True)
+    source = FakeSource()
+    state = ViewerState(world, source)
+    source.push({})
+    state.update()
+    perturb = mujoco.MjvPerturb()
+    prop = world.body("face_1").id
+    perturb.select = prop
+    assert state.take_touch(perturb, time.monotonic()) is None
+    assert perturb.select == prop
+
+
+def test_the_touched_zone_flashes_for_its_time_only(posed: ViewerState):
+    scene = mujoco.MjvScene(posed.model, maxgeom=50)
+    now = time.monotonic()
+    posed.draw_touch_flash(scene, now)
+    assert scene.ngeom == 0  # nothing touched yet
+    perturb = mujoco.MjvPerturb()
+    double_click(posed, perturb, "Head", zone_centre(posed, "touch_Head_Front"))
+    posed.take_touch(perturb, now)
+
+    posed.draw_touch_flash(scene, now + TOUCH_FLASH / 2)
+    assert scene.ngeom == 1
+    geom = scene.geoms[0]
+    zone = posed.model.geom("touch_Head_Front").id
+    assert geom.type == posed.model.geom_type[zone]
+    assert np.allclose(geom.pos, posed.data.geom_xpos[zone])
+    assert np.allclose(geom.size, posed.model.geom_size[zone])
+    assert np.allclose(geom.rgba, TOUCH_FLASH_RGBA)
+
+    scene.ngeom = 0
+    posed.draw_touch_flash(scene, now + TOUCH_FLASH + 0.01)
+    assert scene.ngeom == 0

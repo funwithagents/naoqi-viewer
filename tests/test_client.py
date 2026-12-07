@@ -18,7 +18,9 @@ from naoqi_viewer import (
     NaoqiViewerConfig,
     PropError,
     PropState,
+    TouchEvent,
     ViewerClosed,
+    ViewerEvent,
     ViewerStatus,
     WorldSettings,
     client,
@@ -493,3 +495,72 @@ def test_props_in_mirror_mode_raise_without_a_round_trip(ops_file: Path):
     with NaoqiViewer(MIRROR) as viewer, pytest.raises(ModeError, match="sim mode"):
         viewer.props.list()
     assert received_ops(ops_file) == ["hello", "stop"]
+
+
+TOUCHES = [
+    TouchEvent("Head/Touch/Front", "touch_Head_Front"),
+    TouchEvent("RHand/Touch/Back", "touch_RHand_Back"),
+]
+
+
+def wait_for(condition, timeout: float = 5.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.01)
+
+
+def test_events_reach_on_event_in_order_between_answers(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("NAOQI_FAKE_VIEWER", "events")
+    events: list[ViewerEvent] = []
+    with NaoqiViewer(SIM, on_event=events.append) as viewer:
+        assert viewer.status().pose_seq == 12  # the answer, not an event
+        assert viewer.status().pose_seq == 12
+        wait_for(lambda: len(events) == 4)
+    # The unknown event is dropped; the touches arrive in order.
+    assert events == TOUCHES * 2
+
+
+def test_on_event_may_call_the_viewer(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("NAOQI_FAKE_VIEWER", "events")
+    seen: list[tuple[str, int]] = []
+
+    def on_event(event: ViewerEvent) -> None:
+        if len(seen) < 2:  # each status() pushes two more touches
+            seen.append((event.sensor, viewer.status().pose_seq))
+
+    viewer = NaoqiViewer(SIM, on_event=on_event)
+    with viewer:
+        viewer.status()
+        wait_for(lambda: len(seen) == 2)
+    assert seen == [("Head/Touch/Front", 12), ("RHand/Touch/Back", 12)]
+
+
+def test_a_raising_on_event_is_logged_and_the_next_event_still_comes(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    monkeypatch.setenv("NAOQI_FAKE_VIEWER", "events")
+    received: list[ViewerEvent] = []
+
+    def on_event(event: ViewerEvent) -> None:
+        received.append(event)
+        if len(received) == 1:
+            raise RuntimeError("the caller's bug")
+
+    with (
+        caplog.at_level(logging.ERROR, logger="naoqi_viewer.client"),
+        NaoqiViewer(SIM, on_event=on_event) as viewer,
+    ):
+        viewer.status()
+        wait_for(lambda: len(received) == 2)
+    assert received == TOUCHES
+    assert any("on_event raised" in r.getMessage() for r in caplog.records)
+
+
+def test_without_on_event_the_events_are_dropped(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("NAOQI_FAKE_VIEWER", "events")
+    with NaoqiViewer(SIM) as viewer:
+        assert viewer.status().robot == "NAO V6"
+        assert viewer.status().robot == "NAO V6"
