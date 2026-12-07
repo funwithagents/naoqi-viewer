@@ -12,7 +12,7 @@ tests:
 
 # Model
 
-**Status:** Updated
+**Status:** Implemented
 
 ## Purpose
 

@@ -1,6 +1,6 @@
 # Touch by double-click
 
-**Status:** In progress
+**Status:** Done
 
 Implements [viewer.md](../specs/viewer.md) ("Touch by double-click"), [model.md](../specs/model.md) ("Touch zones": `touch_zone_at`, `TOUCH_SENSORS`) and [api.md](../specs/api.md) ("Events", protocol 3). A double-click on a touch zone in the window becomes a `touch` event pushed to the caller, delivered to `on_event` as a `TouchEvent`; the zone flashes for 0.3 s. Holding a sensor from the window, and any other event (a pull on a body), are left out.
 
