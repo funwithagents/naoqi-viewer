@@ -36,7 +36,7 @@ The window then shows the robot and, in its top-right corner, its two head camer
 ## Requirements
 
 - **macOS 11+ on Apple silicon, Linux x86_64 (glibc 2.28+) or Windows x64.** The `qi` wheels exist for those only.
-- **[uv](https://docs.astral.sh/uv/)**, which installs Python 3.12 or 3.13 itself. `qi` (the NAOqi client library, 3.1.8 or later) comes from [funwithagents/libqi-python](https://github.com/funwithagents/libqi-python)'s package index, not PyPI, whose `qi` is an older 3.1.5; uv finds it on its own. With pip, add `--extra-index-url https://funwithagents.github.io/libqi-python/simple/`.
+- **[uv](https://docs.astral.sh/uv/)**, which installs Python (3.12 or later) itself. `qi` (the NAOqi client library, 3.1.8 or later) comes from [funwithagents/libqi-python](https://github.com/funwithagents/libqi-python)'s package index, not PyPI, whose `qi` is an older 3.1.5; uv finds it on its own. With pip, add `--extra-index-url https://funwithagents.github.io/libqi-python/simple/`.
 - **A display** for the window. On macOS the window needs `mjpython`, which comes with MuJoCo; naoqi-viewer starts it for you.
 - **Headless rendering** (sim mode, no window): on Linux, Mesa's EGL (`apt install libegl1 libopengl0 libgl1-mesa-dri` on slim images); on Windows, OpenGL 2 or later from a GPU driver, or on a machine without one (a VM), Mesa's `opengl32.dll` and `libgallium_wgl.dll` ([mesa-dist-win](https://github.com/pal1000/mesa-dist-win), `x64/`) next to the Python the environment was made from.
 
@@ -97,7 +97,7 @@ An unknown key or a bad value fails at load time and names the key, for example 
 
 ## Use it from Python
 
-Add naoqi-viewer to a project whose `requires-python` is `">=3.12,<3.14"`:
+Add naoqi-viewer to a project on Python 3.12 or later:
 
 ```bash
 uv add "naoqi-viewer @ git+https://github.com/funwithagents/naoqi-viewer"
