@@ -1,6 +1,6 @@
 [project]
 name = "naoqi-viewer"
-version = "0.1.0"
+version = "1.0.0"
 description = "MuJoCo viewer for NAO: mirrors any NAOqi robot or renders naoqi-sim's simulated world, with the NAO model and a license-gated mesh fetcher."
 readme = "README.md"
 authors = [
