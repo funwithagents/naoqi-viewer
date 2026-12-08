@@ -150,7 +150,7 @@ uv run pytest                                          # fast tier: in-process m
 NAOQI_URL=tcp://127.0.0.1:9559 uv run pytest tests-e2e # live tier against a running NAOqi
 ```
 
-The project is spec-driven: start with [specs/_overview.md](specs/_overview.md) for the architecture and status, and read [AGENTS.md](AGENTS.md) for the workflow.
+The project is spec-driven: start with [specs/_overview.md](specs/_overview.md) for the architecture and status, and read [AGENTS.md](AGENTS.md) for the workflow. Issues and pull requests: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

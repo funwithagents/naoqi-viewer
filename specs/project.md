@@ -38,6 +38,7 @@ Structure and tooling for the naoqi-viewer project itself: Python version, depen
   - `plans/` — implementation plans turning settled specs into buildable steps.
   - `tests/` at repo root, mirroring the `src/naoqi_viewer/` module structure.
   - `tests-e2e/` at repo root, for the live tier above — not collected by the default `pytest` run.
+  - `CONTRIBUTING.md` — how the project is run and how to work in a checkout.
 
 ## Open questions
 
