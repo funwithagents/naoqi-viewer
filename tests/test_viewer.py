@@ -26,6 +26,7 @@ from naoqi_viewer.viewer import (
     KEY_TOGGLE_CAMERAS,
     KEY_TOGGLE_MIRROR,
     KEY_TOGGLE_STATUS,
+    KEY_TOGGLE_TRACKING,
     TOUCH_FLASH,
     TOUCH_FLASH_RGBA,
     ViewerState,
@@ -275,6 +276,102 @@ def test_f9_toggles_the_status_overlay_and_letters_do_not(world: mujoco.MjModel)
     assert status(state) is None
     state.on_key(KEY_TOGGLE_STATUS)
     assert status(state) is not None
+
+
+def push_torso_at(source: FakeSource, x: float, y: float) -> None:
+    source.seq += 1
+    pose = NaoPose({}, (x, y, UPRIGHT[0][2]), UPRIGHT[1])
+    source.sample = Sample(source.seq, pose, None, time.monotonic())
+
+
+def torso(state: ViewerState) -> list[float]:
+    return [float(v) for v in state.data.xpos[state.model.body("torso").id]]
+
+
+def test_window_camera_starts_free_facing_the_torso(world: mujoco.MjModel):
+    state = ViewerState(world, FakeSource())
+    cam = mujoco.MjvCamera()
+    state.aim_camera(cam)
+    assert cam.type == mujoco.mjtCamera.mjCAMERA_FREE
+    assert (cam.azimuth, cam.elevation, cam.distance) == (150.0, -15.0, 1.3)
+    assert (
+        torso(state)[2] > 0.1
+    )  # the unposed model stands: the torso is not at the origin
+    assert list(cam.lookat) == pytest.approx(torso(state))
+
+
+def test_window_camera_meets_the_first_sample_then_is_the_watchers(
+    world: mujoco.MjModel,
+):
+    source = FakeSource()
+    state = ViewerState(world, source)
+    cam = mujoco.MjvCamera()
+    state.aim_camera(cam)
+
+    push_torso_at(source, 2.0, -1.0)
+    state.update()
+    state.aim_camera(cam)
+    assert list(cam.lookat) == pytest.approx([2.0, -1.0, UPRIGHT[0][2]])
+
+    # The watcher pans and turns; a robot that walks on does not take the camera back.
+    cam.lookat[:] = (0.5, 0.5, 0.2)
+    cam.azimuth = 40.0
+    push_torso_at(source, 3.0, -1.0)
+    state.update()
+    state.aim_camera(cam)
+    assert list(cam.lookat) == pytest.approx([0.5, 0.5, 0.2])
+    assert cam.azimuth == 40.0
+
+
+def test_f12_locks_the_camera_on_the_torso_and_frees_it(world: mujoco.MjModel):
+    source = FakeSource()
+    state = ViewerState(world, source)
+    cam = mujoco.MjvCamera()
+    state.aim_camera(cam)
+    cam.azimuth, cam.distance = 70.0, 2.0  # the watcher's own view
+
+    state.on_key(KEY_TOGGLE_TRACKING)
+    state.aim_camera(cam)
+    assert cam.type == mujoco.mjtCamera.mjCAMERA_TRACKING
+    assert cam.trackbodyid == world.body("torso").id
+    assert (cam.azimuth, cam.distance) == (70.0, 2.0)
+    state.aim_camera(cam)  # one press, one switch
+    assert cam.type == mujoco.mjtCamera.mjCAMERA_TRACKING
+
+    # Locked, MuJoCo follows the robot (its torso's subtree, the whole body) as it walks.
+    push_torso_at(source, 1.5, 0.5)
+    state.update()
+    scene = mujoco.MjvScene(world, maxgeom=1000)
+    mujoco.mjv_updateScene(
+        world,
+        state.data,
+        mujoco.MjvOption(),
+        None,
+        cam,
+        mujoco.mjtCatBit.mjCAT_ALL,
+        scene,
+    )
+    robot = [float(v) for v in state.data.subtree_com[world.body("torso").id]]
+    assert robot[:2] == pytest.approx([1.5, 0.5], abs=0.05)
+    assert list(cam.lookat) == pytest.approx(robot)
+
+    state.on_key(KEY_TOGGLE_TRACKING)
+    state.aim_camera(cam)
+    assert cam.type == mujoco.mjtCamera.mjCAMERA_FREE
+    assert list(cam.lookat) == pytest.approx(robot)  # freed where it was
+
+    # After MuJoCo's Esc (free) F12 locks; while MuJoCo tracks another body, F12 frees.
+    state.on_key(KEY_TOGGLE_TRACKING)
+    state.aim_camera(cam)
+    assert cam.type == mujoco.mjtCamera.mjCAMERA_TRACKING
+    cam.type = mujoco.mjtCamera.mjCAMERA_FREE  # Esc
+    state.on_key(KEY_TOGGLE_TRACKING)
+    state.aim_camera(cam)
+    assert cam.type == mujoco.mjtCamera.mjCAMERA_TRACKING
+    cam.trackbodyid = world.body("RForeArm").id
+    state.on_key(KEY_TOGGLE_TRACKING)
+    state.aim_camera(cam)
+    assert cam.type == mujoco.mjtCamera.mjCAMERA_FREE
 
 
 def test_attribution_only_when_given(world: mujoco.MjModel):

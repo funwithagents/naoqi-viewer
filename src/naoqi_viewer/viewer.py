@@ -43,10 +43,13 @@ ATTRIBUTION = attribution("nao")
 GHOST_RGBA = (0.35, 0.65, 1.0, 0.3)
 GHOST_MIN_OFFSET = 0.001  # m: closer bodies get no ghost
 GHOST_MIN_TURN = 0.025  # Frobenius distance between rotations, about 0.5°
-# GLFW_KEY_F9 to F11: letters and digits are all MuJoCo shortcuts already.
+# GLFW_KEY_F9 to F12: letters and digits are all MuJoCo shortcuts already.
 KEY_TOGGLE_STATUS = 298
 KEY_TOGGLE_CAMERAS = 299
 KEY_TOGGLE_MIRROR = 300
+KEY_TOGGLE_TRACKING = 301
+VIEW_AZIMUTH = 150.0  # degrees: the window camera faces the robot, from its left
+VIEW_ELEVATION = -15.0  # degrees
 TOUCH_FLASH = 0.3  # s a touched zone stays drawn
 TOUCH_FLASH_RGBA = (1.0, 0.55, 0.1, 1.0)
 
@@ -115,6 +118,39 @@ class ViewerState:
         self._perturb = mujoco.MjvPerturb()
         self._selection: tuple[int, tuple[float, ...]] | None = None  # last one seen
         self._flash: tuple[int, float] | None = None  # zone geom, until when
+        self._torso = model.body("torso").id
+        self._aimed = False  # the window camera's first aim is done
+        self._aimed_at_pose = False  # its look-at point met the first posed torso
+        self._switch_tracking = False  # F12 pressed since the last aim
+        # The torso where the model stands until posed, and its subtree's centre of mass.
+        mujoco.mj_kinematics(model, self.data)
+        mujoco.mj_comPos(model, self.data)
+
+    def aim_camera(self, cam: mujoco.MjvCamera) -> None:
+        """Aim the window camera, under the window's lock, once a frame.
+
+        The first call frees it and aims it at the torso, at the view's angles and distance; the
+        first sample moves its look-at point to the posed torso, once. F12 since the last call
+        switches it: tracking anything, it is freed where it is; free, it locks on the torso."""
+        torso = self.data.xpos[self._torso]
+        if not self._aimed:
+            self._aimed = True
+            cam.type = mujoco.mjtCamera.mjCAMERA_FREE
+            cam.lookat[:] = torso
+            cam.distance = ROBOTS[self.robot].view_distance
+            cam.azimuth = VIEW_AZIMUTH
+            cam.elevation = VIEW_ELEVATION
+        if not self._aimed_at_pose and self.sample is not None:
+            self._aimed_at_pose = True
+            if cam.type == mujoco.mjtCamera.mjCAMERA_FREE:
+                cam.lookat[:] = torso
+        if self._switch_tracking:
+            self._switch_tracking = False
+            if cam.type == mujoco.mjtCamera.mjCAMERA_TRACKING:
+                cam.type = mujoco.mjtCamera.mjCAMERA_FREE
+            else:
+                cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
+                cam.trackbodyid = self._torso
 
     def take_touch(self, perturb: mujoco.MjvPerturb, now: float) -> str | None:
         """The touch zone a new double-click selected, from the window's perturbation, or None.
@@ -177,6 +213,9 @@ class ViewerState:
         self._seq = sample.seq
         self.sample = sample
         self._writer.apply(self.data, sample.pose)
+        # A tracking camera follows the body's subtree centre of mass, which only mj_comPos
+        # computes: without it, the F12 camera would look at the world's origin.
+        mujoco.mj_comPos(self.model, self.data)
         if self._ghost is not None and sample.commanded is not None:
             self._writer.apply(self._ghost, sample.commanded)
             self._has_ghost_pose = True
@@ -314,6 +353,8 @@ class ViewerState:
             self.show_cameras = not self.show_cameras
         elif key == KEY_TOGGLE_MIRROR:
             self.mirror_cameras = not self.mirror_cameras
+        elif key == KEY_TOGGLE_TRACKING:
+            self._switch_tracking = not self._switch_tracking
 
     def _status(self, now: float) -> tuple[list[str], list[str]]:
         info = self._source.info
@@ -419,16 +460,11 @@ def run(
         show_left_ui=False,
         show_right_ui=False,
     ) as handle:
-        with handle.lock():
-            handle.cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
-            handle.cam.trackbodyid = model.body("torso").id
-            handle.cam.distance = ROBOTS[robot].view_distance
-            handle.cam.azimuth = 150
-            handle.cam.elevation = -15
         ticks = _Ticks(stop)
         while handle.is_running() and not stop.is_set():
             with handle.lock():
                 state.update()
+                state.aim_camera(handle.cam)
                 touched = state.take_touch(handle.perturb, time.monotonic())
                 state.draw_ghost(handle.user_scn)
                 state.draw_people(handle.user_scn, time.monotonic())
