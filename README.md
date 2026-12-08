@@ -49,6 +49,8 @@ The window then shows the robot and, in its top-right corner, its two head camer
 - **A ghost** (`ghost`): a translucent copy of the commanded pose over the measured one, which shows limbs that are blocked or have stiffness off.
 - **Touch**: a double-click on one of the robot's touch sensors (head, hands, feet bumpers, chest button) flashes it and reports a `TouchEvent` to the program that launched the viewer (naoqi-sim presses the sensor in its NAOqi). Anywhere else, a double-click keeps MuJoCo's meaning.
 
+- **The camera** starts free, facing the robot: `F12` locks it on the robot so it follows it when it walks (panning off), and `F12` again (or `Esc`) frees it.
+
 The rest of the mouse and keyboard is MuJoCo's viewer: drag to rotate, right-drag to pan, scroll to zoom.
 
 ## Commands
