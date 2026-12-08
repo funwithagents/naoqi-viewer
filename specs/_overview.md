@@ -141,7 +141,7 @@ Ready-made config files live in `examples/configs/` (`mirror.json`, `sim-table.j
 
 ## Packaging and platforms
 
-- Python 3.12–3.13, packaged with uv, `src/` layout ([project.md](project.md)).
+- Python 3.12 or later, packaged with uv, `src/` layout ([project.md](project.md)).
 - Platforms are those the libqi wheels cover: macOS arm64, Linux x86_64 and Windows x64, with `qi` from the libqi fork's package index ([project.md](project.md)). On macOS a window needs `mjpython`, which `launch()` picks itself; a headless viewer renders offscreen on all three (CGL on macOS, EGL on Linux, GLFW's hidden window on Windows).
 - CI runs the fast tier on all three platforms, and everything else on Linux: GitHub's macOS runners have no OpenGL, so the macOS window and renders are tested locally, and the Windows runner renders through Mesa ([ci.md](ci.md)).
 
