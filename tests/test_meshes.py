@@ -445,9 +445,12 @@ def test_apply_visuals_swaps_the_placeholders_for_meshes(
         _posed_bodies(placeholder.compile(), robot),
         atol=1e-12,
     )
-    # Every textured part shares one texture per PNG, not a copy each.
-    assert model.ntex == 1
-    assert model.texture(0).name == "aldebaran_texture_skin"
+    # Every textured part shares one texture per PNG, not a copy each (a Pepper's screen has its own).
+    assert [
+        model.texture(t).name
+        for t in range(model.ntex)
+        if model.texture(t).name.startswith(meshes.TEXTURE_PREFIX)
+    ] == ["aldebaran_texture_skin"]
 
 
 def _atlas(model: mujoco.MjModel) -> np.ndarray:

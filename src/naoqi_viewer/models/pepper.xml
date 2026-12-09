@@ -8,6 +8,8 @@
   sites, cameras, actuators, sensors and touch zones are naoqi-viewer's own, under Apache-2.0.
 
   Geom groups: 1 = visuals (class pepper_visual, swapped for Aldebaran's meshes when installed),
+  2 = the tablet's display (class pepper_display, kept with either visual and moved onto its
+  tablet's screen at load: a picture the caller sends is painted on it, specs/screen.md),
   3 = collision (hidden), 4 = touch zones (class pepper_touch, named touch_* after the NAOqi
   touch sensor each stands for; hidden, kept with either visual).
   Site group 4 = sensor and effector sites (hidden).
@@ -31,6 +33,10 @@
       <default class="pepper_visual">
         <geom contype="0" conaffinity="0" group="1" material="pepper_white"/>
       </default>
+      <default class="pepper_display">
+        <!-- The tablet's display, over either visual's screen (specs/screen.md). -->
+        <geom contype="0" conaffinity="0" group="2" material="pepper_display"/>
+      </default>
       <default class="pepper_touch">
         <!-- Touch zones, one per NAOqi touch sensor, over either visual (specs/model.md). -->
         <geom contype="0" conaffinity="0" group="4" rgba="0.2 0.7 1 0.35"/>
@@ -53,6 +59,10 @@
     <material name="pepper_dark" rgba="0.12 0.13 0.14 1" specular="0.6" shininess="0.8"/>
     <material name="pepper_eye" rgba="0.59 0.6 0.61 1" specular="0.8" shininess="0.9"/>
     <material name="pepper_screen" rgba="0.05 0.07 0.1 1" specular="0.9" shininess="0.95"/>
+    <!-- The tablet's picture: 640 x 400, half the screen's 1280 x 800, dark until one is sent;
+         self-lit, as a screen is. -->
+    <texture name="tablet_screen" type="2d" builtin="flat" width="640" height="400" rgb1="0.05 0.07 0.1"/>
+    <material name="pepper_display" texture="tablet_screen" emission="1" specular="0" shininess="0"/>
   </asset>
 
   <worldbody>
@@ -66,6 +76,7 @@
       <geom class="pepper_visual" name="tablet_mount" type="ellipsoid" pos="0.053614 0 0.04501" quat="0.965926 0 -0.258819 0" size="0.04 0.125 0.1"/>
       <geom class="pepper_visual" name="tablet" type="box" pos="0.0839249 0 0.06251" quat="0.965926 0 -0.258819 0" size="0.008 0.128 0.088" material="pepper_grey"/>
       <geom class="pepper_visual" name="tablet_screen" type="box" pos="0.0895541 0 0.06576" quat="0.965926 0 -0.258819 0" size="0.002 0.115 0.074" material="pepper_screen"/>
+      <geom class="pepper_display" name="tablet_display" type="box" pos="0.0895541 0 0.06576" quat="0.965926 0 -0.258819 0" size="0.0005 0.1085 0.068"/>
       <geom class="pepper_collision" type="box" pos="-0.03 0 0.01" size="0.1 0.13 0.14"/>
       <site name="imu" pos="0.00239 -0.03575 0.00626" class="pepper_sensor"/>
       <body name="Neck" pos="-0.038 0 0.1699">

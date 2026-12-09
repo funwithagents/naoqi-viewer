@@ -13,6 +13,7 @@ import numpy as np
 from naoqi_viewer import meshes
 from naoqi_viewer import props as _props
 from naoqi_viewer.config import ROBOT_NAMES, Robot
+from naoqi_viewer.screen import fit_display
 
 _log = logging.getLogger(__name__)
 
@@ -251,6 +252,7 @@ def load_world(
     compiled = world.compile()
     if resolved == "aldebaran":
         meshes.fit_touch_zones(compiled)
+    fit_display(compiled)  # onto either visual's screen
     return compiled
 
 

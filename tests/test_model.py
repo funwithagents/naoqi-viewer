@@ -565,14 +565,17 @@ def test_visual_and_collision_geoms_are_separated(robot: Robot):
             f"{robot}_visual",
             f"{robot}_collision",
             f"{robot}_touch",
+            f"{robot}_display",  # a Pepper's tablet display (screen.md)
         )
         if compiled is not None and geom.classname.name == f"{robot}_visual":
             assert (compiled.group, compiled.contype, compiled.conaffinity) == (1, 0, 0)
         if compiled is not None and geom.classname.name == f"{robot}_touch":
             assert (compiled.group, compiled.contype, compiled.conaffinity) == (4, 0, 0)
+        if compiled is not None and geom.classname.name == f"{robot}_display":
+            assert (compiled.group, compiled.contype, compiled.conaffinity) == (2, 0, 0)
     for g in range(model.ngeom):
-        assert model.geom_group[g] in (1, 3, 4)
-        if model.geom_group[g] in (1, 4):
+        assert model.geom_group[g] in (1, 2, 3, 4)
+        if model.geom_group[g] in (1, 2, 4):
             assert model.geom_contype[g] == 0 and model.geom_conaffinity[g] == 0
         else:
             assert model.geom_contype[g] != 0

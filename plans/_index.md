@@ -35,6 +35,7 @@ Implementation plans for naoqi-viewer — each plan turns a settled part of a sp
 | [202612072307_touch-by-double-click.md](202612072307_touch-by-double-click.md) | A double-click on a touch zone in the window becomes a `touch` event pushed to the caller (protocol 3, `on_event`, `TouchEvent`), the zone flashing; `touch_zone_at` (implements [viewer.md](../specs/viewer.md), [api.md](../specs/api.md), [model.md](../specs/model.md)) | Done |
 | [202612080044_python-no-upper-bound.md](202612080044_python-no-upper-bound.md) | `requires-python` without an upper bound (`>=3.12`), re-locked, the fast tier run on 3.14 (implements [project.md](../specs/project.md)) | Done |
 | [202612082236_free-camera-f12.md](202612082236_free-camera-f12.md) | The window camera starts free (panning works), F12 locks it on the robot and frees it; the tracking camera follows the robot at last (`mj_comPos`, it looked at the world's origin) (implements [viewer.md](../specs/viewer.md)) | Done |
+| [202612091435_tablet-screen.md](202612091435_tablet-screen.md) | The robot's screen: a Pepper's tablet in the window, painted with the pictures the caller sends ([screen.md](../specs/screen.md)) | Done |
 
 ## Status legend
 

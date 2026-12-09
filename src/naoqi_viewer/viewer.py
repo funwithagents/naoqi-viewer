@@ -28,6 +28,7 @@ from naoqi_viewer.people import (
     people_status,
     person_markers,
 )
+from naoqi_viewer.screen import Screen
 from naoqi_viewer.source import PoseSource, Sample
 
 STALE_AFTER = 0.5  # s of data age before the overlay reads STALE
@@ -87,8 +88,10 @@ class ViewerState:
         cameras_mirror: bool = True,
         people: PeopleReader | None = None,
         shell: ShellPainter | None = None,
+        screen: Screen | None = None,
     ) -> None:
         self.model = model
+        self._screen = screen
         self.robot: Robot = (
             robot  # the robot the model draws, fixed for the window's life
         )
@@ -207,6 +210,8 @@ class ViewerState:
             )
             if self._shell.paint(color):
                 self._repainted = self._shell.texture_ids
+        if self._screen is not None and self._screen.paint():
+            self._repainted += (self._screen.texture_id,)
         sample = self._source.latest()
         if sample is None or sample.seq == self._seq:
             return None
@@ -426,6 +431,7 @@ def run(
     cameras_mirror: bool = True,
     people: PeopleReader | None = None,
     shell: ShellPainter | None = None,
+    screen: Screen | None = None,
     on_frame: FrameHook | None = None,
     on_touch: TouchHook | None = None,
     stop: threading.Event | None = None,
@@ -434,6 +440,8 @@ def run(
 
     `on_touch(zone)` runs on this thread for each double-click on a touch zone (viewer.md, Touch by
     double-click).
+
+    With `screen`, the robot's screen shows the newest picture its caller sent (screen.md).
 
     `on_frame(model, data, sample)` runs between frames, on this thread, with the sample the model
     is posed with. With `cameras`, the head cameras' pictures are drawn in the view's top-right
@@ -452,6 +460,7 @@ def run(
         cameras_mirror=cameras_mirror,
         people=people,
         shell=shell,
+        screen=screen,
     )
     with mujoco.viewer.launch_passive(
         model,
