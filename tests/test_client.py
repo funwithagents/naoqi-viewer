@@ -144,10 +144,11 @@ def test_camera_frame_in_mirror_mode_raises_without_a_round_trip(ops_file: Path)
     assert "camera_frame" not in received_ops(ops_file)
 
 
-def test_set_screen_in_mirror_mode_raises_without_a_round_trip(ops_file: Path):
-    with NaoqiViewer(MIRROR) as viewer, pytest.raises(ModeError, match="sim mode"):
+def test_set_screen_is_sent_in_mirror_mode_too(ops_file: Path):
+    """A client of a real robot may paint its own picture on the robot's tablet (screen.md)."""
+    with NaoqiViewer(MIRROR) as viewer:
         viewer.set_screen(np.zeros((4, 4, 3), np.uint8))
-    assert "screen" not in received_ops(ops_file)
+    assert "screen" in received_ops(ops_file)
 
 
 def test_camera_frame_rejects_an_unknown_camera():

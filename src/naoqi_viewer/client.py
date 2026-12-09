@@ -537,14 +537,12 @@ class NaoqiViewer:
         )
 
     def set_screen(self, image: np.ndarray) -> bool:
-        """Show `image` on the robot's screen in the window, a Pepper's tablet (sim mode only,
-        screen.md): RGB, (height, width, 3) uint8, row 0 at the top, any size up to 4096 a side,
-        scaled to the screen's texture (640 x 400). Returns whether it is shown: False for a
-        robot without a screen, or a viewer without a window."""
-        if self._config.mode != "sim":
-            raise ModeError(
-                "set_screen is only available in sim mode: a real robot's tablet shows itself"
-            )
+        """Show `image` on the robot's screen in the window, a Pepper's tablet (screen.md): RGB,
+        (height, width, 3) uint8, row 0 at the top, any size up to 4096 a side, scaled to the
+        screen's texture (640 x 400). In either mode the picture is the caller's: in sim mode its
+        simulated tablet's, in mirror mode whatever it chooses to show (naoqi-viewer never reads
+        a real tablet). Returns whether it is shown: False for a robot without a screen, or a
+        viewer without a window."""
         image = np.ascontiguousarray(image, dtype=np.uint8)
         if image.ndim != 3 or image.shape[2] != 3:
             raise ValueError(

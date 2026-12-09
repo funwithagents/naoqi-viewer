@@ -762,8 +762,8 @@ def test_a_picture_sent_is_painted_on_the_peppers_screen(pepper_world: mujoco.Mj
 def test_a_viewer_without_a_screen_takes_the_picture_and_shows_nothing(
     world: mujoco.MjModel,
 ):
-    """A NAO, or a headless viewer: no screen to paint, the picture is dropped (`shown` false);
-    mirror mode refuses it, a real robot's tablet showing itself."""
+    """A NAO, or a headless viewer: no screen to paint, the picture is dropped (`shown` false),
+    in either mode."""
     harness = Harness(world, "sim")
     harness.connect()
     try:
@@ -775,6 +775,25 @@ def test_a_viewer_without_a_screen_takes_the_picture_and_shows_nothing(
     mirror.connect()
     try:
         header, _ = mirror.request(bytes(12), op="screen", id=1, shape=[2, 2, 3])
-        assert (header["ok"], header["error"]) == (False, "mode")
+        assert header == {"id": 1, "ok": True, "shown": False}
+    finally:
+        mirror.close()
+
+
+def test_a_real_peppers_tablet_in_the_window_shows_the_callers_picture(
+    pepper_world: mujoco.MjModel,
+):
+    """Mirror mode: a client of a real robot paints its own picture on its tablet (screen.md)."""
+    screen = Screen.find(pepper_world)
+    assert screen is not None
+    mirror = Harness(pepper_world, "mirror", screen=screen)
+    mirror.connect()
+    try:
+        picture = np.full((400, 640, 3), (0, 0, 200), np.uint8)
+        header, _ = mirror.request(
+            picture.tobytes(), op="screen", id=1, shape=[400, 640, 3]
+        )
+        assert header == {"id": 1, "ok": True, "shown": True}
+        assert screen.paint()
     finally:
         mirror.close()

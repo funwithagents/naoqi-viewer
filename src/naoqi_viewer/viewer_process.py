@@ -226,8 +226,6 @@ class RequestServer:
             )
             return header, image.tobytes()
         if op == "screen":
-            if self._mode != "sim":
-                return error("mode"), b""
             shape = request.get("shape")
             if not (
                 isinstance(shape, list)
@@ -470,9 +468,9 @@ def main(argv: list[str] | None = None) -> int:
                 "GPU driver, put Mesa's opengl32.dll and libgallium_wgl.dll next to python.exe"
             )
 
-    # A Pepper's tablet in the window, painted with what the caller sends (screen.md): the head
-    # cameras never see their own chest, so the offscreen renders need it not.
-    screen = Screen.find(model) if mode == "sim" and not config.headless else None
+    # A Pepper's tablet in the window, painted with what the caller sends, in either mode
+    # (screen.md): the head cameras never see their own chest, so the offscreen renders need it not.
+    screen = Screen.find(model) if not config.headless else None
     listener = socket.create_server(("127.0.0.1", 0))
     source = NaoqiSource(url, rate_hz=config.naoqi.rate_hz, commanded=config.ghost)
     cameras = CameraSource(url) if config.cameras_display else None

@@ -182,6 +182,8 @@ try:
                         color=request["color"],
                     )
                 reply["prop"] = state
+        elif op == "screen":  # either mode: the caller's picture, no screen in this fake
+            reply["shown"] = False
         elif op == "stop":
             protocol.write_message(connection, reply)
             break

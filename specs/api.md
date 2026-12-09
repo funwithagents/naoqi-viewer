@@ -33,6 +33,7 @@ The mode is the `mode` field of the config, at its top level, because it changes
 | Pose | From NAOqi | From NAOqi |
 | `camera_frame` | Refused with `ModeError`. A real robot has its own cameras, served by `ALVideoDevice`. | Renders what the head cameras see in the simulated world |
 | Props ([props.md](props.md)) | Refused with `ModeError`: a real robot's cameras cannot see a MuJoCo body | A pool of faces and objects appended to the scene, spawned, moved and hidden through `viewer.props` |
+| A Pepper's screen ([screen.md](screen.md)) | The caller's own pictures (`set_screen`): what it chooses to show there; the real tablet is never read | The caller's pictures of its simulated tablet (naoqi-sim's) |
 | Camera display | The robot's cameras, read from `ALVideoDevice` ([cameras.md](cameras.md)) | The same reader: the frames naoqi-sim injected into `ALVideoDevice`, this viewer's renders after their round trip |
 | Window title | `MuJoCo : naoqi-viewer · mirror · <url>` | `MuJoCo : naoqi-viewer · sim · <url>` |
 
@@ -91,7 +92,7 @@ class NaoqiViewer:
     def camera_frame(self, camera: Literal["top", "bottom"], width: int, height: int) -> CameraFrame
     @property
     def props(self) -> PropsClient                       # sim only: list, spawn, place, despawn, clear (props.md)
-    def set_screen(self, image: np.ndarray) -> bool      # sim only: a picture on a Pepper's tablet in the window (screen.md)
+    def set_screen(self, image: np.ndarray) -> bool      # a picture of the caller's on a Pepper's tablet in the window, either mode (screen.md)
     def status(self) -> ViewerStatus
     def wait(self, timeout: float | None = None) -> bool  # True once the viewer has exited (or was never launched)
     @property
@@ -170,7 +171,7 @@ Two processes are involved. The **caller's process** is the program that calls `
   - `camera_frame {camera, width, height}` (sim only) → `{shape, dtype, camera, pose_seq, pose_age}` plus RGB bytes
   - `stop` → `{}`, then the viewer process exits
   - `props`, `prop_spawn`, `prop_place`, `prop_despawn`, `props_clear` (sim only) → a prop's state or the list of them, as [props.md](props.md) specifies
-  - `screen {shape}` (sim only, added within protocol 3), the picture's RGB bytes as the request's payload → `{shown}` ([screen.md](screen.md)). A request may carry a payload since; the others carry none
+  - `screen {shape}` (either mode, added within protocol 3), the picture's RGB bytes as the request's payload → `{shown}` ([screen.md](screen.md)). A request may carry a payload since; the others carry none
 - Unknown ops are answered with `ok: false` without closing the connection, so a newer client can probe an older viewer process.
 - Encoding and decoding are shared by both sides, and they are the only code `client.py` and `viewer_process.py` have in common.
 

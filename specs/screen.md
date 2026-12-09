@@ -26,9 +26,9 @@ It is for looking at, not for touching: the screen is a quarter of the window's 
 
 ## Decided
 
-### Sim mode only, the window only
+### Either mode, the window only
 
-- **Sim mode only.** A real robot's tablet offers no picture of itself to NAOqi's clients (on a Pepper 2.5, only `adb shell screencap` through the head, a few megabytes a picture on the tablet's slow processor, which would slow the tablet the robot is using). In mirror mode `set_screen` raises `ModeError` without a round trip, and the viewer process refuses the op (`mode`).
+- **The picture is always the caller's.** naoqi-viewer never reads a tablet: a real robot's offers no picture of itself to NAOqi's clients (on a Pepper 2.5, only `adb shell screencap` through the head, a few megabytes a picture on the tablet's slow processor, which would slow the tablet the robot is using). In sim mode the caller sends its simulated tablet's screen (naoqi-sim does); in mirror mode a client of a real robot may send what it chooses to show there (an application's rendering of what it displays, a still), and the window paints it the same way.
 - **The window only.** The head cameras cannot see their own robot's chest, so the offscreen renders (`camera_frame`) never need the picture; a headless viewer takes the pictures and drops them (`shown: false`), so its caller needs no special case.
 - **A Pepper only.** A NAO has no tablet: its model has no screen, and the pictures are dropped the same way.
 
@@ -40,13 +40,13 @@ It is for looking at, not for touching: the screen is a quarter of the window's 
 
 ### Sending pictures
 
-- **`NaoqiViewer.set_screen(image) -> bool`**: RGB, `(height, width, 3)` uint8, row 0 at the top, any size up to 4096 a side. Answers whether it is shown (`False` without a screen or a window).
+- **`NaoqiViewer.set_screen(image) -> bool`**, in either mode: RGB, `(height, width, 3)` uint8, row 0 at the top, any size up to 4096 a side. Answers whether it is shown (`False` without a screen or a window).
 - **One op**, `screen {shape}` with the picture's bytes as the request's payload (requests carried none before), answered `{shown}` as soon as the picture is queued.
 - **The newest picture wins.** The viewer process scales it to the texture (nearest neighbour, as the camera pictures) and keeps it; the window's next frame writes it into the model's texture and uploads that texture again, outside the viewer's lock, as the shell's colour is ([meshes.md](meshes.md)). A picture that comes before the last was painted replaces it. The caller decides the rate: a frame for every change of its screen, a few a second at most, is plenty for a picture this size.
 
 ### Tests
 
-- Fast tier: only a Pepper has a screen; the newest picture painted once, scaled, row 0 at the top; the display on the placeholder's tablet, the picture what the render shows there; the display following a tablet drawn tilted and further out; the op: a picture painted, a bad payload refused, no screen answered `shown: false`, mirror mode refused; the client's mirror-mode refusal without a round trip.
+- Fast tier: only a Pepper has a screen; the newest picture painted once, scaled, row 0 at the top; the display on the placeholder's tablet, the picture what the render shows there; the display following a tablet drawn tilted and further out; the op: a picture painted in sim mode and in mirror mode, a bad payload refused, no screen answered `shown: false`; the client sending it in mirror mode too.
 - With Aldebaran's meshes (not in CI: their license): the display laid on the mesh's tablet, its bezel around it, checked by eye in a render (Dec 9, 2026).
 
 ## Open questions
