@@ -144,6 +144,12 @@ def test_camera_frame_in_mirror_mode_raises_without_a_round_trip(ops_file: Path)
     assert "camera_frame" not in received_ops(ops_file)
 
 
+def test_set_screen_in_mirror_mode_raises_without_a_round_trip(ops_file: Path):
+    with NaoqiViewer(MIRROR) as viewer, pytest.raises(ModeError, match="sim mode"):
+        viewer.set_screen(np.zeros((4, 4, 3), np.uint8))
+    assert "screen" not in received_ops(ops_file)
+
+
 def test_camera_frame_rejects_an_unknown_camera():
     with NaoqiViewer(SIM) as viewer, pytest.raises(ValueError, match="left"):
         viewer.camera_frame("left", 640, 480)  # type: ignore[arg-type]

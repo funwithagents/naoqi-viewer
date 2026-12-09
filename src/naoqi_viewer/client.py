@@ -328,10 +328,15 @@ class _Connection:
         self._reader.start()
         self._dispatcher.start()
 
-    def request(self, header: protocol.Header, timeout: float | None = None) -> _Answer:
+    def request(
+        self,
+        header: protocol.Header,
+        timeout: float | None = None,
+        payload: bytes = b"",
+    ) -> _Answer:
         """Send a request and wait for its answer; EOFError once the connection has closed.
         Requests are one at a time: the caller serializes them."""
-        protocol.write_message(self._sock, header)
+        protocol.write_message(self._sock, header, payload)
         try:
             answer = self._answers.get(timeout=timeout)
         except queue.Empty:
@@ -531,6 +536,25 @@ class NaoqiViewer:
             image, header["camera"], header["pose_seq"], header["pose_age"]
         )
 
+    def set_screen(self, image: np.ndarray) -> bool:
+        """Show `image` on the robot's screen in the window, a Pepper's tablet (sim mode only,
+        screen.md): RGB, (height, width, 3) uint8, row 0 at the top, any size up to 4096 a side,
+        scaled to the screen's texture (640 x 400). Returns whether it is shown: False for a
+        robot without a screen, or a viewer without a window."""
+        if self._config.mode != "sim":
+            raise ModeError(
+                "set_screen is only available in sim mode: a real robot's tablet shows itself"
+            )
+        image = np.ascontiguousarray(image, dtype=np.uint8)
+        if image.ndim != 3 or image.shape[2] != 3:
+            raise ValueError(
+                f"a screen picture is (height, width, 3), not {image.shape}"
+            )
+        header, _ = self._request(
+            "screen", shape=list(image.shape), body=image.tobytes()
+        )
+        return bool(header.get("shown"))
+
     @property
     def props(self) -> PropsClient:
         """The props of the simulated world (sim mode only, props.md)."""
@@ -601,7 +625,9 @@ class NaoqiViewer:
     ) -> None:
         self.close()
 
-    def _request(self, op: str, **fields: Any) -> tuple[protocol.Header, bytearray]:
+    def _request(
+        self, op: str, *, body: bytes = b"", **fields: Any
+    ) -> tuple[protocol.Header, bytearray]:
         with self._lock:
             running = self._running
             if running is None or running.connection is None:
@@ -609,7 +635,7 @@ class NaoqiViewer:
             self._next_id += 1
             try:
                 header, payload = running.connection.request(
-                    {"op": op, "id": self._next_id, **fields}
+                    {"op": op, "id": self._next_id, **fields}, payload=body
                 )
             except (OSError, EOFError) as exc:
                 running.connection.close()

@@ -27,6 +27,7 @@ from naoqi_viewer import (
 from naoqi_viewer.cameras import CameraSource
 from naoqi_viewer.meshes import ShellPainter
 from naoqi_viewer.model import NaoPose, PoseWriter, load_world
+from naoqi_viewer.screen import Screen
 from naoqi_viewer.source import Sample, TargetInfo
 from naoqi_viewer.viewer_process import OffscreenRenderer, RequestServer, main
 
@@ -84,6 +85,7 @@ class Harness:
         mode: str,
         accept_timeout: float = 5.0,
         props: bool = False,
+        screen: Screen | None = None,
     ) -> None:
         self.model, self.data = world, mujoco.MjData(world)
         self.source = FakeSource()
@@ -97,6 +99,7 @@ class Harness:
             source=self.source,
             render=stub_render if mode == "sim" else None,
             props=props,
+            screen=screen,
             accept_timeout=accept_timeout,
             announce=self.announced.append,
         )
@@ -110,9 +113,11 @@ class Harness:
         self.caller = socket.create_connection(("127.0.0.1", self.server.port))
         return self.caller
 
-    def request(self, **header: object) -> tuple[protocol.Header, bytearray]:
+    def request(
+        self, payload: bytes = b"", **header: object
+    ) -> tuple[protocol.Header, bytearray]:
         assert self.caller is not None
-        protocol.write_message(self.caller, header)
+        protocol.write_message(self.caller, header, payload)
         # Requests are answered on the render loop: run frames until the reply is there.
         self.caller.settimeout(0.01)
         deadline = time.monotonic() + 5
@@ -717,3 +722,59 @@ def test_a_touch_before_the_caller_connects_is_dropped(world: mujoco.MjModel):
         assert header["id"] == 1  # the first message the caller gets is its answer
     finally:
         harness.close()
+
+
+# --- the robot's screen (screen.md) ------------------------------------------------------------
+
+
+@pytest.fixture
+def pepper_world() -> mujoco.MjModel:
+    return load_world("empty", "placeholder", robot="pepper", props=True)
+
+
+def test_a_picture_sent_is_painted_on_the_peppers_screen(pepper_world: mujoco.MjModel):
+    """The `screen` op takes an RGB picture as its payload; the window's next frame paints it."""
+    screen = Screen.find(pepper_world)
+    assert screen is not None
+    harness = Harness(pepper_world, "sim", screen=screen)
+    harness.connect()
+    try:
+        picture = np.zeros((800, 1280, 3), np.uint8)
+        picture[:, 640:] = (0, 200, 0)
+        header, _ = harness.request(
+            picture.tobytes(), op="screen", id=1, shape=[800, 1280, 3]
+        )
+        assert header == {"id": 1, "ok": True, "shown": True}
+        assert screen.paint()  # what the window does at its next frame
+        start = int(pepper_world.tex_adr[screen.texture_id])
+        texture = pepper_world.tex_data[start : start + 640 * 400 * 3].reshape(
+            400, 640, 3
+        )
+        assert texture[200, 100].tolist() == [0, 0, 0]
+        assert texture[200, 500].tolist() == [0, 200, 0]
+        # a picture whose bytes do not match its shape is refused
+        header, _ = harness.request(b"xx", op="screen", id=2, shape=[800, 1280, 3])
+        assert header["ok"] is False and "bad screen picture" in header["error"]
+    finally:
+        harness.close()
+
+
+def test_a_viewer_without_a_screen_takes_the_picture_and_shows_nothing(
+    world: mujoco.MjModel,
+):
+    """A NAO, or a headless viewer: no screen to paint, the picture is dropped (`shown` false);
+    mirror mode refuses it, a real robot's tablet showing itself."""
+    harness = Harness(world, "sim")
+    harness.connect()
+    try:
+        header, _ = harness.request(bytes(12), op="screen", id=1, shape=[2, 2, 3])
+        assert header == {"id": 1, "ok": True, "shown": False}
+    finally:
+        harness.close()
+    mirror = Harness(world, "mirror")
+    mirror.connect()
+    try:
+        header, _ = mirror.request(bytes(12), op="screen", id=1, shape=[2, 2, 3])
+        assert (header["ok"], header["error"]) == (False, "mode")
+    finally:
+        mirror.close()

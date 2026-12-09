@@ -28,6 +28,7 @@ from naoqi_viewer.meshes import ShellPainter
 from naoqi_viewer.model import TOUCH_SENSORS, load_world, resolve_variant
 from naoqi_viewer.people import PeopleSource
 from naoqi_viewer.props import POOL_NAMES, PropError, Props
+from naoqi_viewer.screen import Screen
 from naoqi_viewer.source import NaoqiSource, PoseSource, Sample, wait_for_target
 from naoqi_viewer.viewer import attribution, run, run_headless
 
@@ -117,6 +118,7 @@ class RequestServer:
         robot: str = "nao",
         render: RenderFunction | None,
         props: bool = False,
+        screen: Screen | None = None,
         accept_timeout: float,
         announce: Callable[[str], None] = lambda line: print(line, flush=True),
     ) -> None:
@@ -131,9 +133,10 @@ class RequestServer:
         self._render = render
         self._props_enabled = props  # sim mode: the pool is in the model
         self._props: Props | None = None  # built on the first frame, on the loop's data
+        self._screen = screen  # the robot's screen in the window (sim mode, a Pepper)
         self._accept_timeout = accept_timeout
         self._announce = announce
-        self._requests: queue.Queue[protocol.Header] = queue.Queue()
+        self._requests: queue.Queue[tuple[protocol.Header, bytearray]] = queue.Queue()
         self._connection: socket.socket | None = None
 
     @property
@@ -157,10 +160,10 @@ class RequestServer:
             ).start()
         while True:
             try:
-                request = self._requests.get_nowait()
+                request, body = self._requests.get_nowait()
             except queue.Empty:
                 return
-            header, payload = self.handle(model, data, sample, request)
+            header, payload = self.handle(model, data, sample, request, body)
             self._send(header, payload)
 
     def on_touch(self, zone: str) -> None:
@@ -174,6 +177,7 @@ class RequestServer:
         data: mujoco.MjData,
         sample: Sample | None,
         request: protocol.Header,
+        body: bytes | bytearray = b"",
     ) -> tuple[protocol.Header, bytes]:
         op, request_id = request.get("op"), request.get("id")
 
@@ -221,6 +225,27 @@ class RequestServer:
                 else None,
             )
             return header, image.tobytes()
+        if op == "screen":
+            if self._mode != "sim":
+                return error("mode"), b""
+            shape = request.get("shape")
+            if not (
+                isinstance(shape, list)
+                and len(shape) == 3
+                and all(isinstance(v, int) and v > 0 for v in shape)
+                and len(body) == shape[0] * shape[1] * shape[2]
+            ):
+                return error(
+                    f"bad screen picture: shape {shape}, {len(body)} bytes"
+                ), b""
+            if self._screen is None:  # a NAO, or no window: nothing to show it on
+                return ok(shown=False), b""
+            image = np.frombuffer(body, dtype=np.uint8).reshape(shape)
+            try:
+                self._screen.set(image)
+            except ValueError as exc:
+                return error(str(exc)), b""
+            return ok(shown=True), b""
         if op == "stop":
             self.stop.set()
             return ok(), b""
@@ -305,8 +330,8 @@ class RequestServer:
         self._connection = connection
         try:
             while not self.stop.is_set():
-                header, _ = protocol.read_message(connection)
-                self._requests.put(header)
+                header, body = protocol.read_message(connection)
+                self._requests.put((header, body))
         except (EOFError, OSError):
             pass  # the caller closed the connection, or exited: the viewer goes with it
         self.stop.set()
@@ -445,6 +470,9 @@ def main(argv: list[str] | None = None) -> int:
                 "GPU driver, put Mesa's opengl32.dll and libgallium_wgl.dll next to python.exe"
             )
 
+    # A Pepper's tablet in the window, painted with what the caller sends (screen.md): the head
+    # cameras never see their own chest, so the offscreen renders need it not.
+    screen = Screen.find(model) if mode == "sim" and not config.headless else None
     listener = socket.create_server(("127.0.0.1", 0))
     source = NaoqiSource(url, rate_hz=config.naoqi.rate_hz, commanded=config.ghost)
     cameras = CameraSource(url) if config.cameras_display else None
@@ -458,6 +486,7 @@ def main(argv: list[str] | None = None) -> int:
         robot=robot,
         render=renderer,
         props=mode == "sim",
+        screen=screen,
         accept_timeout=config.launch_timeout_s,
     )
     try:
@@ -481,6 +510,7 @@ def main(argv: list[str] | None = None) -> int:
                 cameras_mirror=config.cameras_mirror,
                 people=people,
                 shell=shell,
+                screen=screen,
                 on_frame=server.on_frame,
                 on_touch=server.on_touch,
                 stop=server.stop,

@@ -91,6 +91,7 @@ class NaoqiViewer:
     def camera_frame(self, camera: Literal["top", "bottom"], width: int, height: int) -> CameraFrame
     @property
     def props(self) -> PropsClient                       # sim only: list, spawn, place, despawn, clear (props.md)
+    def set_screen(self, image: np.ndarray) -> bool      # sim only: a picture on a Pepper's tablet in the window (screen.md)
     def status(self) -> ViewerStatus
     def wait(self, timeout: float | None = None) -> bool  # True once the viewer has exited (or was never launched)
     @property
@@ -169,6 +170,7 @@ Two processes are involved. The **caller's process** is the program that calls `
   - `camera_frame {camera, width, height}` (sim only) → `{shape, dtype, camera, pose_seq, pose_age}` plus RGB bytes
   - `stop` → `{}`, then the viewer process exits
   - `props`, `prop_spawn`, `prop_place`, `prop_despawn`, `props_clear` (sim only) → a prop's state or the list of them, as [props.md](props.md) specifies
+  - `screen {shape}` (sim only, added within protocol 3), the picture's RGB bytes as the request's payload → `{shown}` ([screen.md](screen.md)). A request may carry a payload since; the others carry none
 - Unknown ops are answered with `ok: false` without closing the connection, so a newer client can probe an older viewer process.
 - Encoding and decoding are shared by both sides, and they are the only code `client.py` and `viewer_process.py` have in common.
 
