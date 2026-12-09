@@ -4,6 +4,9 @@ caller's pictures, and the display laid on either visual's tablet."""
 import mujoco
 import numpy as np
 import pytest
+from test_viewer_process import (
+    offscreen_gl,  # noqa: F401  (a fixture: skips without offscreen OpenGL)
+)
 
 from naoqi_viewer.model import ROBOTS, load_world
 from naoqi_viewer.screen import DISPLAY_GEOM, Screen, fit_display
@@ -54,6 +57,7 @@ def _rendered_centre(model: mujoco.MjModel) -> tuple[int, ...]:
         return tuple(int(v) for v in renderer.render()[120, 160])
 
 
+@pytest.mark.usefixtures("offscreen_gl")
 def test_the_display_lies_on_its_tablet_and_shows_the_picture():
     """Fitted at load onto the tablet the robot is drawn with: in front of it, nothing of it
     showing through, so a picture sent is what the window shows there."""
